@@ -19,7 +19,9 @@ enum class PermissionCategory(val label: String) {
     LOCATION("Location"),
     CONTACTS("Contacts"),
     PHONE("Phone Call"),
-    CAMERA("Camera")
+    CAMERA("Camera"),
+    CALENDAR("Calendar"),
+    SYSTEM("Clipboard")
 }
 
 /**

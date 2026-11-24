@@ -67,12 +67,18 @@ fun SpeechAudioVisualizer(
     audioLevel: Float,
     audioBands: List<Float>,
     modifier: Modifier = Modifier,
-    accentColor: Color = ElectricCyan,
-    secondaryColor: Color = HologramBlue,
-    highlightColor: Color = ElectricEmerald,
+    accentColor: Color = Color.Unspecified,
+    secondaryColor: Color = Color.Unspecified,
+    highlightColor: Color = Color.Unspecified,
     disableAnimations: Boolean = false,
     isListening: Boolean = false
 ) {
+    val resolvedAccent = if (accentColor == Color.Unspecified) ElectricCyan else accentColor
+    val resolvedSecondary = if (secondaryColor == Color.Unspecified) HologramBlue else secondaryColor
+    val resolvedHighlight = if (highlightColor == Color.Unspecified) ElectricEmerald else highlightColor
+    val accentColor = resolvedAccent
+    val secondaryColor = resolvedSecondary
+    val highlightColor = resolvedHighlight
     val isActive = isSpeaking || isListening
     val clampedLevel = audioLevel.coerceIn(0f, 1f)
     val targetLevel = if (isActive) clampedLevel.coerceAtLeast(if (isSpeaking) 0.14f else 0.16f) else 0f

@@ -162,6 +162,9 @@ fun ArcReactorVisualizer(
         else -> CobaltTech
     }
 
+    val hudCyan = ElectricCyan
+    val hudGold = ReactorGold
+
     Box(
         modifier = modifier
             .size(130.dp)
@@ -177,7 +180,7 @@ fun ArcReactorVisualizer(
             val baseRadius = size.width / 3.2f
 
             // 1. Background A.I. Grid & Crosshair Lines (Blueprint Texture)
-            val gridColor = ElectricCyan.copy(alpha = 0.08f)
+            val gridColor = hudCyan.copy(alpha = 0.08f)
             val dashedStroke = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f))
             
             // Horizontal & Vertical Crosshair
@@ -196,7 +199,7 @@ fun ArcReactorVisualizer(
 
             // Outer Target Reticle Box
             drawCircle(
-                color = ElectricCyan.copy(alpha = 0.06f),
+                color = hudCyan.copy(alpha = 0.06f),
                 radius = baseRadius * 1.55f,
                 center = center,
                 style = dashedStroke
@@ -206,13 +209,13 @@ fun ArcReactorVisualizer(
             if (status == AssistantStatus.LISTENING) {
                 val waveAlpha = (1.55f - listeningWaveRadius).coerceIn(0f, 0.85f)
                 drawCircle(
-                    color = ReactorGold.copy(alpha = waveAlpha),
+                    color = hudGold.copy(alpha = waveAlpha),
                     radius = baseRadius * listeningWaveRadius,
                     center = center,
                     style = Stroke(width = 2.dp.toPx())
                 )
                 drawCircle(
-                    color = ElectricCyan.copy(alpha = waveAlpha * 0.6f),
+                    color = hudCyan.copy(alpha = waveAlpha * 0.6f),
                     radius = baseRadius * (listeningWaveRadius * 0.85f),
                     center = center,
                     style = Stroke(width = 1.5.dp.toPx())
@@ -241,7 +244,7 @@ fun ArcReactorVisualizer(
                 val angleRad = Math.toRadians(angleDeg.toDouble())
                 val isMajor = i % 9 == 0
                 val tickLength = if (isMajor) 10.dp.toPx() else 5.dp.toPx()
-                val tickColor = if (isMajor) coreColor.copy(alpha = 0.8f) else CyberCyan.copy(alpha = 0.25f)
+                val tickColor = if (isMajor) coreColor.copy(alpha = 0.8f) else hudCyan.copy(alpha = 0.25f)
                 val tickWidth = if (isMajor) 2.dp.toPx() else 1.dp.toPx()
 
                 val innerR = baseRadius * 1.25f
@@ -321,7 +324,7 @@ fun ArcReactorVisualizer(
             // 6. Secondary Counter-Rotating Inner Ring
             rotate(counterClockwiseAngle, pivot = center) {
                 drawArc(
-                    color = CyberCyan.copy(alpha = 0.8f),
+                    color = hudCyan.copy(alpha = 0.8f),
                     startAngle = 30f,
                     sweepAngle = 90f,
                     useCenter = false,
@@ -330,7 +333,7 @@ fun ArcReactorVisualizer(
                     style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
                 )
                 drawArc(
-                    color = CyberCyan.copy(alpha = 0.8f),
+                    color = hudCyan.copy(alpha = 0.8f),
                     startAngle = 210f,
                     sweepAngle = 90f,
                     useCenter = false,

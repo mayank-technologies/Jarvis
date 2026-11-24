@@ -99,6 +99,51 @@ class AriaReminderReceiver : BroadcastReceiver() {
 
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(reminderId.toInt(), notification)
+
+        // Automatically reschedule recurring (DAILY / WEEKLY) reminders for the next cycle
+        val recurrenceType = intent.getStringExtra(EXTRA_RECURRENCE_TYPE) ?: RecurrenceType.NONE
+        val recurrenceDay = intent.getIntExtra(EXTRA_RECURRENCE_DAY, -1)
+        if (recurrenceType == RecurrenceType.DAILY || recurrenceType == RecurrenceType.WEEKLY) {
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val dao = AriaDatabase.getDatabase(context).ariaDao()
+                    val entity = dao.getReminderById(reminderId)
+                    val activeType = entity?.recurrenceType ?: recurrenceType
+                    val activeDay = entity?.recurrenceDayOfWeek ?: recurrenceDay
+                    val activeTime = entity?.timeString ?: timeString
+                    val activeTitle = entity?.title ?: title
+                    if ((entity == null || !entity.isCompleted) &&
+                        (activeType == RecurrenceType.DAILY || activeType == RecurrenceType.WEEKLY)
+                    ) {
+                        val nextMillis = RecurringReminderParser.computeNextTriggerMillis(
+                            timeString = activeTime,
+                            recurrenceType = activeType,
+                            recurrenceDayOfWeek = activeDay,
+                            nowMillis = System.currentTimeMillis() + 60_000L,
+                            forceNextCycle = true
+                        )
+                        AriaNotificationScheduler.scheduleReminderNotificationAtMillis(
+                            context = context,
+                            reminderId = reminderId,
+                            title = activeTitle,
+                            timeString = activeTime,
+                            triggerAtMillis = nextMillis,
+                            recurrenceType = activeType,
+                            recurrenceDayOfWeek = activeDay
+                        )
+                        Log.d(
+                            "AriaReminderReceiver",
+                            "Auto-rescheduled recurring reminder ID=$reminderId ($activeType/$activeDay) -> $nextMillis"
+                        )
+                    }
+                } catch (e: Exception) {
+                    Log.e("AriaReminderReceiver", "Error auto-rescheduling recurring reminder", e)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+        }
     }
 
     private fun createSnoozeAction(
@@ -131,6 +176,8 @@ class AriaReminderReceiver : BroadcastReceiver() {
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
         const val EXTRA_REMINDER_TITLE = "extra_reminder_title"
         const val EXTRA_REMINDER_TIME = "extra_reminder_time"
+        const val EXTRA_RECURRENCE_TYPE = "extra_recurrence_type"
+        const val EXTRA_RECURRENCE_DAY = "extra_recurrence_day"
         const val EXTRA_SNOOZE_MINUTES = "extra_snooze_minutes"
         const val ACTION_SNOOZE_REMINDER = "com.example.notification.ACTION_SNOOZE_REMINDER"
     }

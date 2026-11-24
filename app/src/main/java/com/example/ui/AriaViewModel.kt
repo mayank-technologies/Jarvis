@@ -97,6 +97,7 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
     val isPermissionsGranted: StateFlow<Boolean> = _isPermissionsGranted.asStateFlow()
 
     val isMuted: StateFlow<Boolean> = speechEngine.isMuted
+    val isMicMuted: StateFlow<Boolean> = speechEngine.isMicMuted
     val speechRate: StateFlow<Float> = speechEngine.speechRate
     val isSpeaking: StateFlow<Boolean> = speechEngine.isSpeaking
     val isSynthesizing: StateFlow<Boolean> = speechEngine.isSynthesizing
@@ -104,6 +105,28 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
     val wakeWordState: StateFlow<WakeWordState> = speechEngine.wakeWordState
     val partialTranscript: StateFlow<String> = speechEngine.partialTranscript
     val lastWakePhrase: StateFlow<String?> = speechEngine.lastWakePhrase
+
+    private val _isDarkTheme = MutableStateFlow(
+        com.example.ui.theme.ThemePreferencesManager.getIsDarkTheme(application)
+    )
+    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+
+    fun setDarkTheme(isDark: Boolean) {
+        if (_isDarkTheme.value == isDark) return
+        _isDarkTheme.value = isDark
+        com.example.ui.theme.ThemePreferencesManager.setIsDarkTheme(getApplication(), isDark)
+        addActivityLog(
+            icon = if (isDark) "🌙" else "☀️",
+            title = if (isDark) "Jarvis Dark Mode" else "High-Contrast Light Mode",
+            detail = "Global HUD & Glassmorphism theme updated"
+        )
+    }
+
+    fun toggleTheme(): Boolean {
+        val next = !_isDarkTheme.value
+        setDarkTheme(next)
+        return next
+    }
 
     private val _needsMicPermission = MutableStateFlow(!speechEngine.hasAudioPermission())
     val needsMicPermission: StateFlow<Boolean> = _needsMicPermission.asStateFlow()
@@ -208,7 +231,12 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
             addActivityLog("🛑", "Background Listening OFF", "Persistent mic service stopped")
             false
         } else {
-            if (!speechEngine.hasAudioPermission()) {
+            if (isMicMuted.value) {
+                val msg = "Microphone MUTED hai. Background 'Hey ARC' listening ON karne ke liye pehle Mic unmute karein."
+                _uiErrorMessage.value = msg
+                _latestResponse.value = msg
+                false
+            } else if (!speechEngine.hasAudioPermission()) {
                 _needsMicPermission.value = true
                 val msg = "Microphone permission needed to enable Background 'Hey ARC' listening."
                 _uiErrorMessage.value = msg
@@ -458,6 +486,17 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
                 speechEngine.speak(pendingText)
             }
         }
+        geminiLiveManager.setOnBargeInDetectedListener { source ->
+            speechEngine.stopSpeaking()
+            if (_isArcPoweredOn.value && !isMicMuted.value) {
+                _assistantStatus.value = AssistantStatus.LISTENING
+            }
+            addActivityLog("🗣️", "Barge-In Interrupt", source)
+        }
+        speechEngine.setOnBargeInSpeechDetectedListener { transcript ->
+            geminiLiveManager.stopCurrentPlayback()
+            addActivityLog("🗣️", "Barge-In Interrupt", "Interrupted via voice: \"$transcript\"")
+        }
         speechEngine.setOnSpeechErrorListener { errInfo ->
             android.util.Log.w(
                 AriaSpeechEngine.MIC_DEBUG_TAG,
@@ -478,6 +517,7 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
             handleWakeWordTrigger(parseResult, rawTranscript)
         }
         checkOnboardingStatus()
+        startPreMeetingBriefingMonitor()
         // Surface Gemini Live WebSocket / API key connection failures clearly in HUD/Chat
         viewModelScope.launch {
             geminiLiveManager.connectionError.collect { connErr ->
@@ -891,6 +931,15 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startListening() {
         _uiErrorMessage.value = null
+        if (isMicMuted.value) {
+            val mutedErr = "Microphone MUTED hai — bolne ke liye pehle Mic button se unmute karein."
+            _uiErrorMessage.value = mutedErr
+            _latestResponse.value = mutedErr
+            if (_isArcPoweredOn.value) {
+                _assistantStatus.value = AssistantStatus.IDLE
+            }
+            return
+        }
         if (!_isArcPoweredOn.value || _assistantStatus.value == AssistantStatus.SLEEP) {
             _isArcPoweredOn.value = true
             _assistantStatus.value = AssistantStatus.IDLE
@@ -949,6 +998,40 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
             geminiLiveManager.stopCurrentPlayback()
         }
         return muted
+    }
+
+    /**
+     * Toggles user Microphone ON / MUTED state (persisted across restarts).
+     * When MUTED: foreground command mic, in-app "Hey ARC" wake word, Gemini Live mic stream,
+     * AND background wake service are all suspended until the user explicitly unmutes.
+     */
+    fun setMicMuted(muted: Boolean) {
+        speechEngine.setMicMuted(muted)
+        geminiLiveManager.setMicMuted(muted)
+        if (muted) {
+            try {
+                com.example.assistant.background.AriaBackgroundWakeService.stop(getApplication())
+            } catch (_: Exception) {
+            }
+            if (_assistantStatus.value == AssistantStatus.LISTENING) {
+                _assistantStatus.value = AssistantStatus.IDLE
+            }
+            _latestResponse.value = "Microphone MUTED 🔇 ('Hey ARC' aur voice input paused jab tak aap unmute na karein)."
+            addActivityLog("🔇", "Microphone MUTED", "All wake-word & voice capture paused")
+        } else {
+            _uiErrorMessage.value = null
+            if (_isArcPoweredOn.value && prefs.getBoolean("wake_word_enabled", true)) {
+                speechEngine.setWakeWordModeEnabled(true)
+            }
+            _latestResponse.value = "Microphone ON 🎙️ Voice commands aur wake-word ready hain."
+            addActivityLog("🎙️", "Microphone ON", "Voice input & wake-word restored")
+        }
+    }
+
+    fun toggleMicMute(): Boolean {
+        val next = !isMicMuted.value
+        setMicMuted(next)
+        return next
     }
 
     fun setSpeechRate(rate: Float) {
@@ -1012,15 +1095,85 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
         _activeAppDialog.value = null
     }
 
-    fun addReminder(title: String, timeStr: String) {
+    fun addReminder(
+        title: String,
+        timeStr: String,
+        recurrenceType: String = com.example.notification.RecurrenceType.NONE,
+        recurrenceDayOfWeek: Int = -1,
+        recurrenceLabel: String = com.example.notification.RecurringReminderParser.buildRecurrenceLabel(
+            recurrenceType,
+            recurrenceDayOfWeek
+        )
+    ) {
         viewModelScope.launch {
-            val id = dao.insertReminder(ReminderEntity(title = title, timeString = timeStr))
+            val finalLabel = recurrenceLabel.ifBlank {
+                com.example.notification.RecurringReminderParser.buildRecurrenceLabel(
+                    recurrenceType,
+                    recurrenceDayOfWeek
+                )
+            }
+            val id = dao.insertReminder(
+                ReminderEntity(
+                    title = title,
+                    timeString = timeStr,
+                    recurrenceType = recurrenceType,
+                    recurrenceDayOfWeek = recurrenceDayOfWeek,
+                    recurrenceLabel = finalLabel
+                )
+            )
             com.example.notification.AriaNotificationScheduler.scheduleReminderNotification(
                 context = getApplication(),
                 reminderId = id,
                 title = title,
-                timeString = timeStr
+                timeString = timeStr,
+                recurrenceType = recurrenceType,
+                recurrenceDayOfWeek = recurrenceDayOfWeek
             )
+            addActivityLog(
+                "⏰",
+                if (finalLabel.isNotBlank()) "Recurring Reminder ($finalLabel)" else "Reminder Added",
+                "$title · $timeStr"
+            )
+        }
+    }
+
+    fun updateReminder(
+        reminder: ReminderEntity,
+        newTitle: String,
+        newTime: String,
+        newRecurrenceType: String = reminder.recurrenceType,
+        newRecurrenceDayOfWeek: Int = reminder.recurrenceDayOfWeek
+    ) {
+        viewModelScope.launch {
+            val cleanTitle = newTitle.trim().ifBlank { reminder.title }
+            val cleanTime = newTime.trim().ifBlank { reminder.timeString }
+            val newLabel = com.example.notification.RecurringReminderParser.buildRecurrenceLabel(
+                newRecurrenceType,
+                newRecurrenceDayOfWeek
+            )
+            val updated = reminder.copy(
+                title = cleanTitle,
+                timeString = cleanTime,
+                recurrenceType = newRecurrenceType,
+                recurrenceDayOfWeek = newRecurrenceDayOfWeek,
+                recurrenceLabel = newLabel
+            )
+            dao.updateReminder(updated)
+            com.example.notification.AriaNotificationScheduler.cancelReminderNotification(
+                context = getApplication(),
+                reminderId = reminder.id
+            )
+            if (!updated.isCompleted) {
+                com.example.notification.AriaNotificationScheduler.scheduleReminderNotification(
+                    context = getApplication(),
+                    reminderId = updated.id,
+                    title = updated.title,
+                    timeString = updated.timeString,
+                    recurrenceType = updated.recurrenceType,
+                    recurrenceDayOfWeek = updated.recurrenceDayOfWeek
+                )
+            }
+            addActivityLog("✏️", "Reminder Updated", "${updated.title} · ${updated.timeString}")
         }
     }
 
@@ -1038,7 +1191,9 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
                     context = getApplication(),
                     reminderId = reminder.id,
                     title = reminder.title,
-                    timeString = reminder.timeString
+                    timeString = reminder.timeString,
+                    recurrenceType = reminder.recurrenceType,
+                    recurrenceDayOfWeek = reminder.recurrenceDayOfWeek
                 )
             }
         }
@@ -1067,6 +1222,7 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
                 context = getApplication(),
                 reminderId = id
             )
+            addActivityLog("🗑️", "Reminder Deleted", "Reminder #$id removed")
         }
     }
 
@@ -1158,6 +1314,48 @@ class AriaViewModel(application: Application) : AndroidViewModel(application) {
     fun clearVoiceHistory() {
         viewModelScope.launch {
             dao.clearHistory()
+        }
+    }
+
+    private val announcedMeetingIds = mutableSetOf<String>()
+
+    /**
+     * Periodically checks upcoming Calendar & reminder meetings and automatically speaks a
+     * pre-meeting briefing ~1–10 minutes prior to start (deduplicated per meeting).
+     */
+    private fun startPreMeetingBriefingMonitor() {
+        viewModelScope.launch {
+            delay(5_000L)
+            while (true) {
+                try {
+                    if (_isOnboardingComplete.value &&
+                        _isPermissionsGranted.value &&
+                        _isArcPoweredOn.value
+                    ) {
+                        val ctx = getApplication<Application>()
+                        val upcoming = com.example.assistant.MeetingBriefingManager.getUpcomingMeetings(ctx, dao)
+                        val imminent = com.example.assistant.MeetingBriefingManager.findImminentMeeting(upcoming, leadWindowMinutes = 10L)
+                        if (imminent != null) {
+                            val dayStamp = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_YEAR)
+                            val dedupKey = "${imminent.id}_$dayStamp"
+                            if (announcedMeetingIds.add(dedupKey)) {
+                                val speech = com.example.assistant.MeetingBriefingManager.formatMeetingBriefingSpeech(
+                                    meetings = listOf(imminent),
+                                    userName = _userName.value,
+                                    hasCalendarPermission = com.example.assistant.MeetingBriefingManager.hasCalendarPermission(ctx)
+                                )
+                                _latestResponse.value = speech
+                                addActivityLog("📅", "Pre-Meeting Briefing", "${imminent.title} (${imminent.formattedTime})")
+                                speakResponse(speech)
+                            }
+                        }
+                    }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                }
+                delay(60_000L)
+            }
         }
     }
 

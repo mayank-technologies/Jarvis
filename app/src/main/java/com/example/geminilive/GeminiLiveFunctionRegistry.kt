@@ -4,11 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import com.example.assistant.AppCloseBestEffortHandler
+import com.example.assistant.AppCloseBestEffortResult
+import com.example.assistant.ClipboardContextHandler
 import com.example.assistant.ContactCallHandler
 import com.example.assistant.ContactCallResult
 import com.example.assistant.DeviceClockHelper
 import com.example.assistant.GoogleMapsVoiceHandler
 import com.example.assistant.MapsActionResult
+import com.example.assistant.MeetingBriefingManager
 import com.example.assistant.RideApp
 import com.example.assistant.RideBookingAssistHandler
 import com.example.assistant.RideBookingResult
@@ -19,6 +23,7 @@ import com.example.assistant.SmartAppOpener
 import com.example.assistant.WhatsAppActionResult
 import com.example.assistant.WhatsAppContactResolver
 import com.example.assistant.accessibility.AriaAccessibilityGestureService
+import com.example.assistant.accessibility.GestureResult
 import com.example.assistant.accessibility.PersonalProfileManager
 import com.example.assistant.hardware.AndroidHardwareController
 import com.example.assistant.hardware.HardwareActionResult
@@ -298,6 +303,53 @@ object GeminiLiveFunctionRegistry {
             put("parameters", params)
         }
 
+        // 17. analyzeClipboard
+        val analyzeClipboard = JSONObject().apply {
+            put("name", "analyzeClipboard")
+            put("description", "Reads the device clipboard ONLY on explicit user request ('Clipboard check karo', 'Ye kya hai', 'Read clipboard') and classifies URLs, addresses (offering Maps route), emails, phone numbers, or OTP warnings.")
+            val params = JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject())
+            }
+            put("parameters", params)
+        }
+
+        // 18. getMeetingBriefing
+        val getMeetingBriefing = JSONObject().apply {
+            put("name", "getMeetingBriefing")
+            put("description", "Summarizes upcoming meetings from Android Calendar and reminders, including start time, countdown remaining, location, and notes.")
+            val params = JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject())
+            }
+            put("parameters", params)
+        }
+
+        // 19. skipYouTubeAd
+        val skipYouTubeAd = JSONObject().apply {
+            put("name", "skipYouTubeAd")
+            put("description", "Scans visible YouTube/browser screen for a Skip Ad button via Accessibility and taps it if available, or tells user to wait if countdown is active.")
+            val params = JSONObject().apply {
+                put("type", "OBJECT")
+                put("properties", JSONObject())
+            }
+            put("parameters", params)
+        }
+
+        // 20. closeAppsBestEffort
+        val closeAppsBestEffort = JSONObject().apply {
+            put("name", "closeAppsBestEffort")
+            put("description", "Best-effort Android app close helper: opens Recents Clear All via Accessibility for bulk background apps, or opens App Info Force Stop page for a specific named app (explaining OS restrictions transparently).")
+            val params = JSONObject().apply {
+                put("type", "OBJECT")
+                val props = JSONObject().apply {
+                    propsPut("targetApp", "STRING", "Optional app name to close (e.g. 'Instagram'), or 'all' for Recents clear-all.")
+                }
+                put("properties", props)
+            }
+            put("parameters", params)
+        }
+
         val functionDeclarations = JSONArray().apply {
             put(openWhatsApp)
             put(openApp)
@@ -315,6 +367,10 @@ object GeminiLiveFunctionRegistry {
             put(assistShoppingSearch)
             put(readAllNotifications)
             put(fillFormFields)
+            put(analyzeClipboard)
+            put(getMeetingBriefing)
+            put(skipYouTubeAd)
+            put(closeAppsBestEffort)
         }
 
         val toolWrapper = JSONObject().apply {
@@ -356,6 +412,10 @@ object GeminiLiveFunctionRegistry {
             "assistShoppingSearch" -> executeAssistShoppingSearch(context, callId, args)
             "readAllNotifications" -> executeReadAllNotifications(context, callId)
             "fillFormFields" -> executeFillFormFields(context, callId)
+            "analyzeClipboard" -> executeAnalyzeClipboard(context, callId)
+            "getMeetingBriefing" -> executeGetMeetingBriefing(context, callId)
+            "skipYouTubeAd" -> executeSkipYouTubeAd(context, callId)
+            "closeAppsBestEffort" -> executeCloseAppsBestEffort(context, callId, args)
             else -> {
                 Log.w(TAG, "Unknown tool call: $functionName")
                 ToolExecutionOutput(
@@ -971,6 +1031,88 @@ object GeminiLiveFunctionRegistry {
                 put("message", result.message)
             },
             verbalConfirmation = result.message
+        )
+    }
+
+    private fun executeAnalyzeClipboard(context: Context, callId: String): ToolExecutionOutput {
+        val analysis = runBlocking {
+            ClipboardContextHandler.readAndAnalyzeClipboard(context)
+        }
+        return ToolExecutionOutput(
+            callId = callId,
+            toolName = "analyzeClipboard",
+            success = true,
+            responseData = JSONObject().apply {
+                put("contentType", analysis.contentType.name)
+                put("suggestedUrl", analysis.suggestedUrl ?: "")
+                put("spokenResponse", analysis.spokenResponse)
+            },
+            verbalConfirmation = analysis.spokenResponse
+        )
+    }
+
+    private fun executeGetMeetingBriefing(context: Context, callId: String): ToolExecutionOutput {
+        val speech = runBlocking {
+            val dao = AriaDatabase.getDatabase(context).ariaDao()
+            MeetingBriefingManager.generateVoiceBriefing(context, dao)
+        }
+        return ToolExecutionOutput(
+            callId = callId,
+            toolName = "getMeetingBriefing",
+            success = true,
+            responseData = JSONObject().apply { put("briefing", speech) },
+            verbalConfirmation = speech
+        )
+    }
+
+    private fun executeSkipYouTubeAd(context: Context, callId: String): ToolExecutionOutput {
+        val isEnabled = AriaAccessibilityGestureService.checkAccessibilityEnabled(context) ||
+            AriaAccessibilityGestureService.isServiceRunning()
+        if (!isEnabled) {
+            AriaAccessibilityGestureService.openAccessibilitySettings(context)
+            val msg = "YouTube ad skip karne ke liye ARC Accessibility Service ON kijiye."
+            return ToolExecutionOutput(
+                callId = callId,
+                toolName = "skipYouTubeAd",
+                success = false,
+                responseData = JSONObject().apply { put("status", "accessibility_required") },
+                verbalConfirmation = msg
+            )
+        }
+        val res = runBlocking { AriaAccessibilityGestureService.skipYouTubeAdSuspend() }
+        val ok = res is GestureResult.Success
+        val msg = when (res) {
+            is GestureResult.Success -> res.message
+            is GestureResult.Failure -> res.message
+        }
+        return ToolExecutionOutput(
+            callId = callId,
+            toolName = "skipYouTubeAd",
+            success = ok,
+            responseData = JSONObject().apply { put("message", msg) },
+            verbalConfirmation = msg
+        )
+    }
+
+    private fun executeCloseAppsBestEffort(context: Context, callId: String, args: JSONObject): ToolExecutionOutput {
+        val targetApp = args.optString("targetApp", "").trim()
+        val query = if (targetApp.isBlank() || targetApp.equals("all", ignoreCase = true)) {
+            "background apps band karo"
+        } else {
+            "$targetApp close karo"
+        }
+        val res = runBlocking { AppCloseBestEffortHandler.handleCloseAppsCommand(context, query) }
+        val msg = when (res) {
+            is AppCloseBestEffortResult.RecentsActionAttempted -> res.message
+            is AppCloseBestEffortResult.AppInfoOpened -> res.message
+            is AppCloseBestEffortResult.LimitationNotice -> res.message
+        }
+        return ToolExecutionOutput(
+            callId = callId,
+            toolName = "closeAppsBestEffort",
+            success = true,
+            responseData = JSONObject().apply { put("message", msg) },
+            verbalConfirmation = msg
         )
     }
 }

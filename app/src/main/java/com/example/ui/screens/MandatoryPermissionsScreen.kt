@@ -75,6 +75,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.assistant.whatsapp.WhatsAppAutomationManager
 import com.example.ui.components.ArcBrandLogo
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DeepSpace
 import com.example.ui.theme.ElectricEmerald
@@ -602,7 +603,7 @@ fun MandatoryPermissionsScreen(
                         onClick = { requestAllPermissions() },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CyberCyan,
-                            contentColor = DeepSpace
+                            contentColor = ArcTheme.colors.onAccent
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -637,7 +638,7 @@ fun MandatoryPermissionsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isCoreRuntimeGranted) ElectricEmerald else SurfaceDark,
-                        contentColor = if (isCoreRuntimeGranted) DeepSpace else TextPrimary
+                        contentColor = if (isCoreRuntimeGranted) ArcTheme.colors.onAccent else TextPrimary
                     ),
                     shape = RoundedCornerShape(12.dp),
                     border = if (!isCoreRuntimeGranted) androidx.compose.foundation.BorderStroke(1.dp, CyberCyan.copy(alpha = 0.5f)) else null,

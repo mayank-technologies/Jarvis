@@ -55,6 +55,69 @@ enum class SpeechToneContext {
 }
 
 /**
+ * Calibrated Voice Activity Detection helper for full-duplex Barge-In.
+ * Requires sustained speech frames above RMS threshold (2000.0) so brief background noise,
+ * AC hum, or soft room echoes do not cause false barge-in interrupts while ARC speaks.
+ */
+class BargeInVadDetector(
+    private val rmsThreshold: Double = DEFAULT_BARGE_IN_RMS_THRESHOLD,
+    private val requiredConsecutiveFrames: Int = DEFAULT_CONSECUTIVE_FRAMES,
+    private val cooldownMs: Long = DEFAULT_COOLDOWN_MS
+) {
+    companion object {
+        const val DEFAULT_BARGE_IN_RMS_THRESHOLD = 2000.0
+        const val DEFAULT_CONSECUTIVE_FRAMES = 3
+        const val DEFAULT_COOLDOWN_MS = 900L
+
+        fun computePcm16Rms(pcmBytes: ByteArray, length: Int = pcmBytes.size): Double {
+            val safeLen = length.coerceAtMost(pcmBytes.size)
+            var sumSquares = 0.0
+            var sampleCount = 0
+            var idx = 0
+            while (idx < safeLen - 1) {
+                val sample = ((pcmBytes[idx].toInt() and 0xFF) or (pcmBytes[idx + 1].toInt() shl 8)).toShort()
+                val s = sample.toDouble()
+                sumSquares += s * s
+                sampleCount++
+                idx += 2
+            }
+            return if (sampleCount > 0) kotlin.math.sqrt(sumSquares / sampleCount) else 0.0
+        }
+    }
+
+    private var consecutiveActiveFrames = 0
+    private var lastTriggerMs = 0L
+
+    fun reset() {
+        consecutiveActiveFrames = 0
+    }
+
+    fun onAudioFrameRms(
+        rms: Double,
+        isAssistantSpeaking: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!isAssistantSpeaking) {
+            consecutiveActiveFrames = 0
+            return false
+        }
+        if (rms >= rmsThreshold) {
+            consecutiveActiveFrames++
+            if (consecutiveActiveFrames >= requiredConsecutiveFrames &&
+                (nowMs - lastTriggerMs) >= cooldownMs
+            ) {
+                consecutiveActiveFrames = 0
+                lastTriggerMs = nowMs
+                return true
+            }
+        } else {
+            consecutiveActiveFrames = 0
+        }
+        return false
+    }
+}
+
+/**
  * GeminiLiveVoiceManager:
  * Full-duplex bidirectional voice-to-voice streaming engine for ARC using the Gemini Live Multimodal WebSocket API.
  *
@@ -165,11 +228,23 @@ class GeminiLiveVoiceManager(private val context: Context) {
 
     private val pendingSpeechTurns = mutableListOf<String>()
     private var onFallbackSpeechNeeded: ((String) -> Unit)? = null
+    private var onBargeInDetected: ((String) -> Unit)? = null
+    private val bargeInVadDetector = BargeInVadDetector()
+
+    private val _isMicMuted = MutableStateFlow(
+        context.getSharedPreferences("aria_prefs", Context.MODE_PRIVATE)
+            .getBoolean("arc_mic_muted", false)
+    )
+    val isMicMuted: StateFlow<Boolean> = _isMicMuted.asStateFlow()
 
     private var setupWatchdogJob: Job? = null
 
     fun setOnFallbackSpeechListener(listener: (String) -> Unit) {
         onFallbackSpeechNeeded = listener
+    }
+
+    fun setOnBargeInDetectedListener(listener: (String) -> Unit) {
+        onBargeInDetected = listener
     }
 
     fun hasValidApiKey(): Boolean {
@@ -711,7 +786,7 @@ class GeminiLiveVoiceManager(private val context: Context) {
                 Log.d(VOICE_DEBUG_TAG, info)
                 Log.d(CONN_DEBUG_TAG, "GeminiLive CONNECTION_SUCCESS | $info")
                 println("[$CONN_DEBUG_TAG] GeminiLive CONNECTION_SUCCESS | $info")
-                if (!isMicPausedForRecognizer) {
+                if (!isMicPausedForRecognizer && !_isMicMuted.value) {
                     startMicStreaming(ws)
                 }
                 val queued: List<String>
@@ -740,6 +815,10 @@ class GeminiLiveVoiceManager(private val context: Context) {
 
             val serverContent = root.optJSONObject("serverContent")
             if (serverContent != null) {
+                if (serverContent.optBoolean("interrupted", false)) {
+                    triggerBargeInInterrupt("Gemini Live server VAD interrupt")
+                }
+
                 val serverInputTranscript = serverContent.optJSONObject("inputTranscription")?.optString("text", "")
                 if (!serverInputTranscript.isNullOrBlank()) {
                     _userInputTranscript.value = serverInputTranscript
@@ -877,6 +956,14 @@ class GeminiLiveVoiceManager(private val context: Context) {
      * Captures audio from microphone and streams real-time PCM 16-bit 16kHz to Gemini WebSocket.
      */
     private fun startMicStreaming(ws: WebSocket) {
+        if (_isMicMuted.value) {
+            Log.d(CONN_DEBUG_TAG, "GeminiLive startMicStreaming skipped: Mic is MUTED by user")
+            if (_sessionState.value == GeminiLiveSessionState.LISTENING) {
+                _sessionState.value = GeminiLiveSessionState.CONNECTED
+            }
+            return
+        }
+
         val minBufSize = AudioRecord.getMinBufferSize(
             SAMPLE_RATE_IN,
             AudioFormat.CHANNEL_IN_MONO,
@@ -906,34 +993,31 @@ class GeminiLiveVoiceManager(private val context: Context) {
                 context = context,
                 category = PermissionCategory.MICROPHONE,
                 action = "Gemini Live Mic Stream",
-                reason = "Full-duplex live voice session active",
+                reason = "Full-duplex live voice session + barge-in active",
                 dedupeWindowMs = 15_000L
             )
 
             recordJob = scope.launch {
                 val buffer = ByteArray(2048)
                 while (isActive &&
+                    !_isMicMuted.value &&
                     this@GeminiLiveVoiceManager.webSocket === ws &&
                     _sessionState.value != GeminiLiveSessionState.DISCONNECTED &&
                     _sessionState.value != GeminiLiveSessionState.ERROR
                 ) {
                     val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
                     if (read > 0) {
+                        val rms = BargeInVadDetector.computePcm16Rms(buffer, read)
+                        val isAssistantSpeaking = _sessionState.value == GeminiLiveSessionState.SPEAKING
+
                         if (_sessionState.value == GeminiLiveSessionState.LISTENING) {
-                            var sumSquares = 0.0
-                            var sampleCount = 0
-                            var idx = 0
-                            while (idx < read - 1) {
-                                val sample = ((buffer[idx].toInt() and 0xFF) or (buffer[idx + 1].toInt() shl 8)).toShort()
-                                val s = sample.toDouble()
-                                sumSquares += s * s
-                                sampleCount++
-                                idx += 2
-                            }
-                            if (sampleCount > 0) {
-                                val rms = kotlin.math.sqrt(sumSquares / sampleCount)
-                                val normalized = (rms / 6500.0).toFloat().coerceIn(0f, 1f)
-                                _micVolumeLevel.value = (_micVolumeLevel.value * 0.35f + normalized * 0.65f).coerceIn(0f, 1f)
+                            bargeInVadDetector.reset()
+                            val normalized = (rms / 6500.0).toFloat().coerceIn(0f, 1f)
+                            _micVolumeLevel.value = (_micVolumeLevel.value * 0.35f + normalized * 0.65f).coerceIn(0f, 1f)
+                        } else if (isAssistantSpeaking) {
+                            _micVolumeLevel.value = 0f
+                            if (bargeInVadDetector.onAudioFrameRms(rms, isAssistantSpeaking = true)) {
+                                triggerBargeInInterrupt("Calibrated full-duplex VAD barge-in (RMS=${rms.toInt()})")
                             }
                         } else {
                             _micVolumeLevel.value = 0f
@@ -1026,6 +1110,36 @@ class GeminiLiveVoiceManager(private val context: Context) {
         }
     }
 
+    internal fun triggerBargeInInterrupt(source: String) {
+        Log.d(VOICE_DEBUG_TAG, "Barge-In Interrupt triggered ($source) -> halting current speech output")
+        bargeInVadDetector.reset()
+        stopCurrentPlayback()
+        onBargeInDetected?.invoke(source)
+    }
+
+    fun setMicMuted(muted: Boolean) {
+        _isMicMuted.value = muted
+        if (muted) {
+            bargeInVadDetector.reset()
+            try {
+                recordJob?.cancel()
+                recordJob = null
+                audioRecord?.stop()
+                audioRecord?.release()
+                audioRecord = null
+                _micVolumeLevel.value = 0f
+                if (_sessionState.value == GeminiLiveSessionState.LISTENING) {
+                    _sessionState.value = GeminiLiveSessionState.CONNECTED
+                }
+                Log.d(CONN_DEBUG_TAG, "GeminiLive AudioRecord stopped: Mic is MUTED")
+            } catch (e: Exception) {
+                Log.w(CONN_DEBUG_TAG, "Error stopping AudioRecord on mic mute: ${e.message}")
+            }
+        } else {
+            resumeMicIfConnected()
+        }
+    }
+
     /**
      * Temporarily releases AudioRecord so Android SpeechRecognizer can capture mic audio
      * cleanly without hitting ERROR_AUDIO or ERROR_RECOGNIZER_BUSY.
@@ -1051,7 +1165,7 @@ class GeminiLiveVoiceManager(private val context: Context) {
     fun resumeMicIfConnected() {
         isMicPausedForRecognizer = false
         val ws = webSocket
-        if (ws != null && isSetupComplete && isStreamActive() && audioRecord == null) {
+        if (!_isMicMuted.value && ws != null && isSetupComplete && isStreamActive() && audioRecord == null) {
             Log.d(CONN_DEBUG_TAG, "GeminiLive AudioRecord resuming after SpeechRecognizer")
             startMicStreaming(ws)
         }

@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.HologramBlue
 
@@ -48,10 +49,11 @@ fun ListeningPulseIndicator(
     modifier: Modifier = Modifier,
     micVolume: Float = 0f,
     label: String = "LISTENING",
-    accentColor: Color = CyberCyan,
+    accentColor: Color = Color.Unspecified,
     disableAnimations: Boolean = false
 ) {
     if (!isListening) return
+    val resolvedAccent = if (accentColor == Color.Unspecified) CyberCyan else accentColor
 
     val bar1Height: Float
     val bar2Height: Float
@@ -120,8 +122,8 @@ fun ListeningPulseIndicator(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color.Black.copy(alpha = 0.62f))
-                .border(1.2.dp, accentColor.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+                .background(ArcTheme.colors.surfaceDark.copy(alpha = 0.90f))
+                .border(1.2.dp, resolvedAccent.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
                 .padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
@@ -139,7 +141,7 @@ fun ListeningPulseIndicator(
                     .width(4.dp)
                     .height(bar2Height.coerceAtMost(34f).dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(accentColor)
+                    .background(resolvedAccent)
             )
             Spacer(modifier = Modifier.width(4.dp))
             Box(
@@ -155,12 +157,12 @@ fun ListeningPulseIndicator(
                     .width(4.dp)
                     .height(bar4Height.coerceAtMost(32f).dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(accentColor)
+                    .background(resolvedAccent)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = label,
-                color = accentColor,
+                color = resolvedAccent,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.1.sp

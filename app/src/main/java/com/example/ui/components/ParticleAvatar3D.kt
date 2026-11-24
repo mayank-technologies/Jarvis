@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.ui.AssistantStatus
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.HologramBlue
@@ -199,10 +200,36 @@ fun ParticleAvatar3D(
         label = "audio_energy_smooth"
     )
 
-    // Fixed blue/cyan palette: state ONLY changes animation speed & glow intensity, never color.
+    // Dual-theme adaptive blue/cyan palette: deep vivid cobalt-cyan on light HUD, luminous ice-cyan on dark HUD
+    val isDarkTheme = ArcTheme.colors.isDark
     val isSleep = status == AssistantStatus.SLEEP
     val baseThemeColor = if (isSleep) Color(0xFF64748B) else ElectricCyan
-    val outerDiffusionColor = if (isSleep) Color(0xFF1E293B) else ElectricBlue
+    val outerDiffusionColor = if (isSleep) Color(0xFF475569) else ElectricBlue
+    val innerCoreCenterColor = when {
+        isSleep -> Color(0xFF94A3B8).copy(alpha = 0.28f)
+        isDarkTheme -> Color.White.copy(alpha = (0.85f + smoothedMicVolume * 0.15f).coerceAtMost(1f))
+        else -> ElectricCyan.copy(alpha = (0.62f + smoothedMicVolume * 0.22f).coerceAtMost(0.88f))
+    }
+    val innerCoreMidColor = when {
+        isSleep -> Color(0xFF64748B).copy(alpha = 0.18f)
+        isDarkTheme -> Color(0xFFB8F8FF).copy(alpha = (0.56f + smoothedMicVolume * 0.30f).coerceAtMost(0.92f))
+        else -> HologramBlue.copy(alpha = (0.42f + smoothedMicVolume * 0.26f).coerceAtMost(0.75f))
+    }
+    val innerParticleColor = if (isSleep) {
+        Color(0xFF64748B).copy(alpha = 0.45f)
+    } else if (isDarkTheme) {
+        Color(0xFFA5F3FC)
+    } else {
+        Color(0xFF0284C7)
+    }
+    val corePointColor = if (isSleep) {
+        Color(0xFF94A3B8).copy(alpha = 0.52f)
+    } else if (isDarkTheme) {
+        Color.White
+    } else {
+        Color(0xFF0C4A6E)
+    }
+    val sparkleBlueColor = HologramBlue
 
     Box(
         modifier = modifier,
@@ -255,8 +282,8 @@ fun ParticleAvatar3D(
             val coreGlowRadius = sphereRadius * (0.68f * (0.95f + (pulse - 0.92f) * 0.25f + smoothedMicVolume * 0.26f))
             drawCircle(
                 brush = Brush.radialGradient(
-                    0.00f to if (isSleep) Color(0xFF94A3B8).copy(alpha = 0.28f) else Color.White.copy(alpha = (0.85f + smoothedMicVolume * 0.15f).coerceAtMost(1f)),
-                    0.28f to if (isSleep) Color(0xFF64748B).copy(alpha = 0.18f) else Color(0xFFB8F8FF).copy(alpha = (0.56f + smoothedMicVolume * 0.30f).coerceAtMost(0.92f)),
+                    0.00f to innerCoreCenterColor,
+                    0.28f to innerCoreMidColor,
                     0.62f to baseThemeColor.copy(alpha = if (isSleep) 0.08f else (0.26f + smoothedMicVolume * 0.28f).coerceAtMost(0.62f)),
                     1.00f to Color.Transparent,
                     center = Offset(centerX, centerY),
@@ -293,7 +320,7 @@ fun ParticleAvatar3D(
                 val sx = centerX + cos(sp.angleRad) * (sphereRadius * sp.distanceFactor) + driftX
                 val sy = (canvasHeight / 2f) + sin(sp.angleRad) * (sphereRadius * sp.distanceFactor) + driftY
                 val spAlpha = ((0.30f + 0.45f * ((sin(phase * 1.4f) + 1f) / 2f)) * (if (isSleep) 0.30f else 1f)).coerceIn(0.08f, 0.78f)
-                val spColor = if (sp.isCrosshair) baseThemeColor.copy(alpha = spAlpha) else HologramBlue.copy(alpha = spAlpha * 0.85f)
+                val spColor = if (sp.isCrosshair) baseThemeColor.copy(alpha = spAlpha) else sparkleBlueColor.copy(alpha = spAlpha * 0.85f)
 
                 if (sp.isCrosshair) {
                     val arm = sp.sizeDp * density
@@ -374,7 +401,7 @@ fun ParticleAvatar3D(
             drawPoints(
                 points = outerRimPoints,
                 pointMode = PointMode.Points,
-                color = HologramBlue.copy(alpha = if (isSleep) 0.28f else (0.48f + particleBrightnessBoost).coerceAtMost(0.85f)),
+                color = sparkleBlueColor.copy(alpha = if (isSleep) 0.28f else (0.48f + particleBrightnessBoost).coerceAtMost(0.85f)),
                 strokeWidth = 1.15f * density,
                 cap = StrokeCap.Round
             )
@@ -388,14 +415,14 @@ fun ParticleAvatar3D(
             drawPoints(
                 points = innerBrightPoints,
                 pointMode = PointMode.Points,
-                color = if (isSleep) Color(0xFF94A3B8).copy(alpha = 0.45f) else Color(0xFFA5F3FC).copy(alpha = (0.88f + particleBrightnessBoost * 0.5f).coerceAtMost(1f)),
+                color = if (isSleep) innerParticleColor else innerParticleColor.copy(alpha = (0.88f + particleBrightnessBoost * 0.5f).coerceAtMost(1f)),
                 strokeWidth = 1.45f * density,
                 cap = StrokeCap.Round
             )
             drawPoints(
                 points = coreWhitePoints,
                 pointMode = PointMode.Points,
-                color = if (isSleep) Color(0xFFCBD5E1).copy(alpha = 0.52f) else Color.White.copy(alpha = (0.96f + particleBrightnessBoost * 0.2f).coerceAtMost(1f)),
+                color = if (isSleep) corePointColor else corePointColor.copy(alpha = (0.96f + particleBrightnessBoost * 0.2f).coerceAtMost(1f)),
                 strokeWidth = 1.55f * density,
                 cap = StrokeCap.Round
             )

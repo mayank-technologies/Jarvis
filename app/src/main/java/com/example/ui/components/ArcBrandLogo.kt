@@ -56,6 +56,9 @@ fun ArcBrandLogo(
         0.85f
     }
 
+    val cyanGlow = ElectricCyan
+    val blueGlow = ElectricBlue
+
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center
@@ -67,8 +70,8 @@ fun ArcBrandLogo(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            ElectricCyan.copy(alpha = 0.22f * pulseAlpha),
-                            ElectricBlue.copy(alpha = 0.10f * pulseAlpha),
+                            cyanGlow.copy(alpha = 0.22f * pulseAlpha),
+                            blueGlow.copy(alpha = 0.10f * pulseAlpha),
                             Color.Transparent
                         ),
                         center = center,
@@ -86,7 +89,7 @@ fun ArcBrandLogo(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            ElectricCyan.copy(alpha = 0.48f * pulseAlpha),
+                            cyanGlow.copy(alpha = 0.48f * pulseAlpha),
                             Color.Transparent
                         ),
                         center = nodeCenter,

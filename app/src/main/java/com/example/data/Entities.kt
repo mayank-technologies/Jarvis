@@ -9,7 +9,10 @@ data class ReminderEntity(
     val title: String,
     val timeString: String,
     val isCompleted: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val recurrenceType: String = "NONE", // "NONE", "DAILY", "WEEKLY"
+    val recurrenceDayOfWeek: Int = -1,   // Calendar.SUNDAY(1)..Calendar.SATURDAY(7), or -1
+    val recurrenceLabel: String = ""     // e.g. "Daily" or "Every Monday"
 )
 
 @Entity(tableName = "voice_history")

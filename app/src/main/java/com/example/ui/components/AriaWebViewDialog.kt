@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DeepSpace
 import com.example.ui.theme.SurfaceDark
@@ -147,13 +148,13 @@ fun AriaWebViewDialog(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFEF4444).copy(alpha = 0.2f))
-                                .border(1.dp, Color(0xFFEF4444), RoundedCornerShape(8.dp))
+                                .background(ArcTheme.colors.dangerRed.copy(alpha = 0.2f))
+                                .border(1.dp, ArcTheme.colors.dangerRed, RoundedCornerShape(8.dp))
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close & Stop Audio/Video",
-                                tint = Color(0xFFEF4444),
+                                tint = ArcTheme.colors.dangerRed,
                                 modifier = Modifier.size(20.dp)
                             )
                         }

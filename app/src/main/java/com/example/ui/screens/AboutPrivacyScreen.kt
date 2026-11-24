@@ -83,6 +83,7 @@ import com.example.assistant.security.PermissionUsageEntry
 import com.example.assistant.security.PermissionUsageLogManager
 import com.example.assistant.security.SirenGuardState
 import com.example.assistant.whatsapp.WhatsAppAutomationManager
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.CarbonBlack
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DeepSpace
@@ -394,7 +395,7 @@ fun AboutPrivacyDialog(
                     onClick = onOpenRecentActivity,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ElectricCyan,
-                        contentColor = DeepSpace
+                        contentColor = ArcTheme.colors.onAccent
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -630,7 +631,7 @@ fun RecentActivityDialog(
                         onClick = onDismiss,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CyberCyan,
-                            contentColor = DeepSpace
+                            contentColor = ArcTheme.colors.onAccent
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -789,6 +790,8 @@ private fun RecentActivityEntryCard(entry: PermissionUsageEntry) {
         PermissionCategory.CONTACTS -> Icons.Default.Contacts to HologramBlue
         PermissionCategory.PHONE -> Icons.Default.Phone to CyberCyan
         PermissionCategory.CAMERA -> Icons.Default.CameraAlt to WarningAmber
+        PermissionCategory.CALENDAR -> Icons.Default.NotificationsActive to ElectricEmerald
+        PermissionCategory.SYSTEM -> Icons.Default.Layers to CyberCyan
     }
 
     Row(

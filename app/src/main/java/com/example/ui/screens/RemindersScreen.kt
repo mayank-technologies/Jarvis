@@ -1,13 +1,16 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,14 +19,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -34,10 +39,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,18 +59,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.assistant.DeviceClockHelper
+import com.example.data.ReminderEntity
+import com.example.notification.RecurrenceType
+import com.example.notification.RecurringReminderParser
 import com.example.ui.AriaViewModel
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DeepSpace
-import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.ElectricEmerald
 import com.example.ui.theme.SurfaceDark
 import com.example.ui.theme.SurfaceVariantDark
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.Calendar
+
+private val weekdayOptions = listOf(
+    Calendar.MONDAY to "Mon",
+    Calendar.TUESDAY to "Tue",
+    Calendar.WEDNESDAY to "Wed",
+    Calendar.THURSDAY to "Thu",
+    Calendar.FRIDAY to "Fri",
+    Calendar.SATURDAY to "Sat",
+    Calendar.SUNDAY to "Sun"
+)
 
 @Composable
 fun RemindersScreen(
@@ -73,6 +94,14 @@ fun RemindersScreen(
 
     var newReminderTitle by remember { mutableStateOf("") }
     var newReminderTime by remember { mutableStateOf("") }
+    var selectedRecurrence by remember { mutableStateOf(RecurrenceType.NONE) }
+    var selectedDayOfWeek by remember { mutableIntStateOf(Calendar.MONDAY) }
+
+    var editingReminder by remember { mutableStateOf<ReminderEntity?>(null) }
+    var editTitle by remember { mutableStateOf("") }
+    var editTime by remember { mutableStateOf("") }
+    var editRecurrence by remember { mutableStateOf(RecurrenceType.NONE) }
+    var editDayOfWeek by remember { mutableIntStateOf(Calendar.MONDAY) }
 
     Column(
         modifier = modifier
@@ -100,7 +129,7 @@ fun RemindersScreen(
                     color = TextPrimary
                 )
                 Text(
-                    text = "Saved in Room Database",
+                    text = "One-time & Recurring Schedules (Daily / Weekly)",
                     fontSize = 12.sp,
                     color = TextSecondary
                 )
@@ -114,7 +143,7 @@ fun RemindersScreen(
                 .padding(vertical = 8.dp),
             colors = CardDefaults.cardColors(containerColor = SurfaceDark),
             shape = RoundedCornerShape(24.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceVariantDark)
+            border = BorderStroke(1.dp, SurfaceVariantDark)
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
@@ -129,7 +158,7 @@ fun RemindersScreen(
                 OutlinedTextField(
                     value = newReminderTitle,
                     onValueChange = { newReminderTitle = it },
-                    placeholder = { Text("Task description (e.g., Study Python async)", color = TextSecondary) },
+                    placeholder = { Text("Task description (e.g., Medicine / Gym)", color = TextSecondary) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("add_reminder_input"),
@@ -151,8 +180,10 @@ fun RemindersScreen(
                     OutlinedTextField(
                         value = newReminderTime,
                         onValueChange = { newReminderTime = it },
-                        placeholder = { Text("Time (e.g., Today 6:00 PM)", color = TextSecondary) },
-                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Time (e.g., 7:00 AM)", color = TextSecondary) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("add_reminder_time_input"),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = SurfaceVariantDark,
@@ -171,28 +202,49 @@ fun RemindersScreen(
                         onClick = {
                             if (newReminderTitle.isNotBlank()) {
                                 val timeToSave = if (newReminderTime.isBlank()) {
-                                    com.example.assistant.DeviceClockHelper.getCurrentDeviceClockInfo(
+                                    DeviceClockHelper.getCurrentDeviceClockInfo(
                                         logDebug = false,
                                         source = "RemindersDefaultTime"
                                     ).formattedTime
                                 } else newReminderTime
 
-                                viewModel.addReminder(newReminderTitle, timeToSave)
+                                val dayArg = if (selectedRecurrence == RecurrenceType.WEEKLY) selectedDayOfWeek else -1
+                                viewModel.addReminder(
+                                    title = newReminderTitle.trim(),
+                                    timeStr = timeToSave.trim(),
+                                    recurrenceType = selectedRecurrence,
+                                    recurrenceDayOfWeek = dayArg,
+                                    recurrenceLabel = RecurringReminderParser.buildRecurrenceLabel(selectedRecurrence, dayArg)
+                                )
                                 newReminderTitle = ""
                                 newReminderTime = ""
+                                selectedRecurrence = RecurrenceType.NONE
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = CyberCyan),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("save_reminder_button")
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("save_reminder_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = "Save Reminder",
-                            tint = Color.Black
+                            tint = ArcTheme.colors.onAccent
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Recurrence Selector Row
+                RecurrenceSelectorRow(
+                    selectedRecurrence = selectedRecurrence,
+                    selectedDayOfWeek = selectedDayOfWeek,
+                    onSelectRecurrence = { selectedRecurrence = it },
+                    onSelectDay = { selectedDayOfWeek = it },
+                    tagPrefix = "add"
+                )
             }
         }
 
@@ -220,7 +272,7 @@ fun RemindersScreen(
                         fontSize = 14.sp
                     )
                     Text(
-                        text = "Say \"Remind me to...\" or add one above!",
+                        text = "Say \"Roz subah 7 baje reminder lagao\" or add above!",
                         color = CyberCyan,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium
@@ -229,17 +281,21 @@ fun RemindersScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("reminders_list"),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(reminders, key = { it.id }) { reminder ->
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reminder_card_${reminder.id}"),
                         colors = CardDefaults.cardColors(containerColor = SurfaceDark),
                         shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(
+                        border = BorderStroke(
                             1.dp,
-                            if (reminder.isCompleted) ElectricEmerald.copy(alpha = 0.3f) else CyberCyan.copy(alpha = 0.2f)
+                            if (reminder.isCompleted) ElectricEmerald.copy(alpha = 0.3f) else CyberCyan.copy(alpha = 0.25f)
                         )
                     ) {
                         Column(
@@ -257,10 +313,11 @@ fun RemindersScreen(
                                     colors = CheckboxDefaults.colors(
                                         checkedColor = ElectricEmerald,
                                         uncheckedColor = CyberCyan
-                                    )
+                                    ),
+                                    modifier = Modifier.testTag("reminder_checkbox_${reminder.id}")
                                 )
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -270,19 +327,89 @@ fun RemindersScreen(
                                         fontWeight = FontWeight.Medium,
                                         textDecoration = if (reminder.isCompleted) TextDecoration.LineThrough else TextDecoration.None
                                     )
-                                    Text(
-                                        text = "⏰ ${reminder.timeString}",
-                                        color = CyberCyan,
-                                        fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "⏰ ${reminder.timeString}",
+                                            color = CyberCyan,
+                                            fontSize = 12.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                        val recLabel = reminder.recurrenceLabel.ifBlank {
+                                            RecurringReminderParser.buildRecurrenceLabel(
+                                                reminder.recurrenceType,
+                                                reminder.recurrenceDayOfWeek
+                                            )
+                                        }
+                                        if (recLabel.isNotBlank()) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(ElectricEmerald.copy(alpha = 0.16f))
+                                                    .border(
+                                                        1.dp,
+                                                        ElectricEmerald.copy(alpha = 0.5f),
+                                                        RoundedCornerShape(6.dp)
+                                                    )
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    .testTag("reminder_recurrence_badge_${reminder.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Repeat,
+                                                    contentDescription = "Recurring",
+                                                    tint = ElectricEmerald,
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                                Text(
+                                                    text = recLabel.uppercase(),
+                                                    color = ElectricEmerald,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = FontFamily.Monospace
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        editingReminder = reminder
+                                        editTitle = reminder.title
+                                        editTime = reminder.timeString
+                                        editRecurrence = reminder.recurrenceType
+                                        editDayOfWeek = if (reminder.recurrenceDayOfWeek in Calendar.SUNDAY..Calendar.SATURDAY) {
+                                            reminder.recurrenceDayOfWeek
+                                        } else {
+                                            Calendar.MONDAY
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("edit_reminder_button_${reminder.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit Reminder",
+                                        tint = ElectricCyan,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
 
-                                IconButton(onClick = { viewModel.deleteReminder(reminder.id) }) {
+                                IconButton(
+                                    onClick = { viewModel.deleteReminder(reminder.id) },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("delete_reminder_button_${reminder.id}")
+                                ) {
                                     Icon(
                                         imageVector = Icons.Default.Delete,
                                         contentDescription = "Delete Reminder",
-                                        tint = Color.Red.copy(alpha = 0.7f),
+                                        tint = ArcTheme.colors.dangerRed,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -304,11 +431,13 @@ fun RemindersScreen(
                                     listOf(5, 10, 15).forEach { mins ->
                                         Box(
                                             modifier = Modifier
+                                                .defaultMinSize(minHeight = 36.dp)
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .background(SurfaceVariantDark)
                                                 .border(1.dp, CyberCyan.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
                                                 .clickable { viewModel.snoozeReminder(reminder, mins) }
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = "+${mins}m ⏰",
@@ -320,6 +449,183 @@ fun RemindersScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Edit Reminder Dialog
+    editingReminder?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingReminder = null },
+            containerColor = SurfaceDark,
+            title = {
+                Text(
+                    text = "Edit Reminder",
+                    color = ElectricCyan,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.testTag("edit_reminder_dialog")
+                ) {
+                    OutlinedTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        label = { Text("Title", color = TextSecondary) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("edit_reminder_title_input"),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = SurfaceVariantDark,
+                            unfocusedContainerColor = SurfaceVariantDark,
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberCyan.copy(alpha = 0.35f),
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        )
+                    )
+                    OutlinedTextField(
+                        value = editTime,
+                        onValueChange = { editTime = it },
+                        label = { Text("Time (e.g., 07:00 AM)", color = TextSecondary) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("edit_reminder_time_input"),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = SurfaceVariantDark,
+                            unfocusedContainerColor = SurfaceVariantDark,
+                            focusedBorderColor = CyberCyan,
+                            unfocusedBorderColor = CyberCyan.copy(alpha = 0.35f),
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        )
+                    )
+                    RecurrenceSelectorRow(
+                        selectedRecurrence = editRecurrence,
+                        selectedDayOfWeek = editDayOfWeek,
+                        onSelectRecurrence = { editRecurrence = it },
+                        onSelectDay = { editDayOfWeek = it },
+                        tagPrefix = "edit"
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val dayArg = if (editRecurrence == RecurrenceType.WEEKLY) editDayOfWeek else -1
+                        viewModel.updateReminder(
+                            reminder = target,
+                            newTitle = editTitle,
+                            newTime = editTime,
+                            newRecurrenceType = editRecurrence,
+                            newRecurrenceDayOfWeek = dayArg
+                        )
+                        editingReminder = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CyberCyan),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("confirm_edit_reminder_button")
+                ) {
+                    Text("Save", color = ArcTheme.colors.onAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { editingReminder = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun RecurrenceSelectorRow(
+    selectedRecurrence: String,
+    selectedDayOfWeek: Int,
+    onSelectRecurrence: (String) -> Unit,
+    onSelectDay: (Int) -> Unit,
+    tagPrefix: String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                RecurrenceType.NONE to "One-Time",
+                RecurrenceType.DAILY to "Daily",
+                RecurrenceType.WEEKLY to "Weekly"
+            ).forEach { (type, label) ->
+                val isSelected = selectedRecurrence == type
+                Surface(
+                    onClick = { onSelectRecurrence(type) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSelected) ElectricCyan.copy(alpha = 0.2f) else SurfaceVariantDark,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) ElectricCyan else TextSecondary.copy(alpha = 0.28f)
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 40.dp)
+                        .testTag("${tagPrefix}_recurrence_${type.lowercase()}")
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                        Text(
+                            text = label,
+                            color = if (isSelected) ElectricCyan else TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        if (selectedRecurrence == RecurrenceType.WEEKLY) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                weekdayOptions.forEach { (calDay, shortLabel) ->
+                    val isSelected = selectedDayOfWeek == calDay
+                    Surface(
+                        onClick = { onSelectDay(calDay) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) ElectricEmerald.copy(alpha = 0.22f) else SurfaceVariantDark,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) ElectricEmerald else TextSecondary.copy(alpha = 0.25f)
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 42.dp, minHeight = 36.dp)
+                            .testTag("${tagPrefix}_weekday_${shortLabel.lowercase()}")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = shortLabel,
+                                color = if (isSelected) ElectricEmerald else TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }

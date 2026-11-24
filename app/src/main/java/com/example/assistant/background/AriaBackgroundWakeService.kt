@@ -165,6 +165,15 @@ class AriaBackgroundWakeService : Service(), TextToSpeech.OnInitListener {
                 return START_NOT_STICKY
             }
             else -> {
+                val micMuted = getSharedPreferences("aria_prefs", Context.MODE_PRIVATE)
+                    .getBoolean(AriaSpeechEngine.KEY_MIC_MUTED, false)
+                if (micMuted) {
+                    Log.w("AriaBackgroundWake", "Refusing background wake service while microphone is MUTED by user")
+                    _isRunning.value = false
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+
                 // Transparency & Policy check: never run background mic without RECORD_AUDIO permission
                 val hasMicPerm = ContextCompat.checkSelfPermission(
                     this,
@@ -248,6 +257,12 @@ class AriaBackgroundWakeService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun startListeningLoop() {
+        val micMuted = getSharedPreferences("aria_prefs", Context.MODE_PRIVATE)
+            .getBoolean(AriaSpeechEngine.KEY_MIC_MUTED, false)
+        if (micMuted) {
+            isListening = false
+            return
+        }
         if (isListening || isProcessingCommand) return
 
         mainHandler.post {
@@ -405,7 +420,9 @@ class AriaBackgroundWakeService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun restartListeningAfterDelay(delayMs: Long) {
-        if (!_isRunning.value || isProcessingCommand) return
+        val micMuted = getSharedPreferences("aria_prefs", Context.MODE_PRIVATE)
+            .getBoolean(AriaSpeechEngine.KEY_MIC_MUTED, false)
+        if (!_isRunning.value || isProcessingCommand || micMuted) return
         mainHandler.removeCallbacksAndMessages(null)
         val effectiveDelay = AriaBatterySaverManager.getBackgroundWakeDelay(delayMs)
         mainHandler.postDelayed({

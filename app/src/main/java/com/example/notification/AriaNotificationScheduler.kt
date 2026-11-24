@@ -40,15 +40,25 @@ object AriaNotificationScheduler {
         context: Context,
         reminderId: Long,
         title: String,
-        timeString: String
+        timeString: String,
+        recurrenceType: String = RecurrenceType.NONE,
+        recurrenceDayOfWeek: Int = -1
     ) {
-        val triggerAtMillis = parseTimeToMillis(timeString)
+        val triggerAtMillis = RecurringReminderParser.computeNextTriggerMillis(
+            timeString = timeString,
+            recurrenceType = recurrenceType,
+            recurrenceDayOfWeek = recurrenceDayOfWeek,
+            nowMillis = System.currentTimeMillis(),
+            forceNextCycle = false
+        )
         scheduleReminderNotificationAtMillis(
             context = context,
             reminderId = reminderId,
             title = title,
             timeString = timeString,
-            triggerAtMillis = triggerAtMillis
+            triggerAtMillis = triggerAtMillis,
+            recurrenceType = recurrenceType,
+            recurrenceDayOfWeek = recurrenceDayOfWeek
         )
     }
 
@@ -76,7 +86,9 @@ object AriaNotificationScheduler {
         reminderId: Long,
         title: String,
         timeString: String,
-        triggerAtMillis: Long
+        triggerAtMillis: Long,
+        recurrenceType: String = RecurrenceType.NONE,
+        recurrenceDayOfWeek: Int = -1
     ) {
         createNotificationChannel(context)
 
@@ -86,6 +98,8 @@ object AriaNotificationScheduler {
             putExtra(AriaReminderReceiver.EXTRA_REMINDER_ID, reminderId)
             putExtra(AriaReminderReceiver.EXTRA_REMINDER_TITLE, title)
             putExtra(AriaReminderReceiver.EXTRA_REMINDER_TIME, timeString)
+            putExtra(AriaReminderReceiver.EXTRA_RECURRENCE_TYPE, recurrenceType)
+            putExtra(AriaReminderReceiver.EXTRA_RECURRENCE_DAY, recurrenceDayOfWeek)
         }
 
         val pendingIntent = PendingIntent.getBroadcast(
@@ -109,7 +123,10 @@ object AriaNotificationScheduler {
                     pendingIntent
                 )
             }
-            Log.d("ARIA_NOTIFICATION", "Scheduled reminder ID=$reminderId for title='$title' at millis=$triggerAtMillis ($timeString)")
+            Log.d(
+                "ARIA_NOTIFICATION",
+                "Scheduled reminder ID=$reminderId title='$title' at millis=$triggerAtMillis ($timeString, recurrence=$recurrenceType/$recurrenceDayOfWeek)"
+            )
         } catch (e: SecurityException) {
             Log.e("ARIA_NOTIFICATION", "Exact alarm permission missing, fallback to setAndAllowWhileIdle", e)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -136,9 +153,8 @@ object AriaNotificationScheduler {
         }
     }
 
-    fun parseTimeToMillis(timeString: String): Long {
-        val now = System.currentTimeMillis()
-        val calendar = Calendar.getInstance()
+    fun parseTimeToMillis(timeString: String, now: Long = System.currentTimeMillis()): Long {
+        val calendar = Calendar.getInstance().apply { timeInMillis = now }
 
         val patterns = listOf(
             "hh:mm a",
@@ -158,7 +174,7 @@ object AriaNotificationScheduler {
 
         for (pattern in patterns) {
             try {
-                val sdf = SimpleDateFormat(pattern, Locale.getDefault())
+                val sdf = SimpleDateFormat(pattern, Locale.US)
                 val parsedDate = sdf.parse(cleanTime)
                 if (parsedDate != null) {
                     val parsedCal = Calendar.getInstance().apply { time = parsedDate }

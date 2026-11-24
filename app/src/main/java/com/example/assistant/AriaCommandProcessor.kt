@@ -276,6 +276,46 @@ class AriaCommandProcessor(
             return@withContext AriaCommandResult.TextResponse(summary, "NOTIFICATIONS")
         }
 
+        // 0.415B2 Explicit-Command-Only Clipboard Context Analysis ("Clipboard check karo", "Ye kya hai", "Read clipboard")
+        if (ClipboardContextHandler.isClipboardCommand(queryLower)) {
+            val analysis = ClipboardContextHandler.readAndAnalyzeClipboard(context)
+            saveHistory(userQuery, analysis.spokenResponse, "CLIPBOARD")
+            return@withContext AriaCommandResult.TextResponse(
+                response = analysis.spokenResponse,
+                category = "CLIPBOARD",
+                openUrl = analysis.suggestedUrl
+            )
+        }
+
+        // 0.415B3 Meeting Briefing ("Meeting briefing do", "Upcoming meeting", "Next meeting")
+        if (MeetingBriefingManager.isMeetingBriefingCommand(queryLower)) {
+            val briefing = MeetingBriefingManager.generateVoiceBriefing(context, ariaDao, displayName)
+            saveHistory(userQuery, briefing, "MEETING_BRIEFING")
+            return@withContext AriaCommandResult.TextResponse(briefing, "MEETING_BRIEFING")
+        }
+
+        // 0.415B4 YouTube Skip-Ad ("Ad skip karo", "Skip ad", "Skip this ad")
+        if (queryLower.contains("skip ad") || queryLower.contains("ad skip") ||
+            queryLower.contains("skip this ad") || queryLower.contains("youtube ad") ||
+            queryLower == "skip"
+        ) {
+            val isEnabled = AriaAccessibilityGestureService.checkAccessibilityEnabled(context) ||
+                AriaAccessibilityGestureService.isServiceRunning()
+            if (!isEnabled) {
+                AriaAccessibilityGestureService.openAccessibilitySettings(context)
+                val errMsg = "YouTube ad skip karne ke liye ARC Accessibility Service ON kijiye. Maine Accessibility settings khol di hai."
+                saveHistory(userQuery, errMsg, "SKIP_AD")
+                return@withContext AriaCommandResult.TextResponse(errMsg, "SKIP_AD")
+            }
+            val skipRes = AriaAccessibilityGestureService.skipYouTubeAdSuspend()
+            val skipMsg = when (skipRes) {
+                is com.example.assistant.accessibility.GestureResult.Success -> skipRes.message
+                is com.example.assistant.accessibility.GestureResult.Failure -> skipRes.message
+            }
+            saveHistory(userQuery, skipMsg, "SKIP_AD")
+            return@withContext AriaCommandResult.TextResponse(skipMsg, "SKIP_AD")
+        }
+
         // 0.415C Voice-Triggered Forms Auto-Fill ("Form fill karo", "Fill form")
         if (queryLower.contains("form fill") || queryLower.contains("fill form") ||
             queryLower.contains("fill the form") || queryLower.contains("autofill") ||
@@ -647,6 +687,20 @@ class AriaCommandProcessor(
             return@withContext AriaCommandResult.CloseBrowser(reply)
         }
 
+        // 1.6 Best-Effort Background App Purge & Named App Force-Stop Guidance
+        if (AppCloseBestEffortHandler.isBulkCloseAppsCommand(queryLower) ||
+            AppCloseBestEffortHandler.isSingleAppCloseCommand(queryLower)
+        ) {
+            val closeRes = AppCloseBestEffortHandler.handleCloseAppsCommand(context, userQuery)
+            val reply = when (closeRes) {
+                is AppCloseBestEffortResult.RecentsActionAttempted -> closeRes.message
+                is AppCloseBestEffortResult.AppInfoOpened -> closeRes.message
+                is AppCloseBestEffortResult.LimitationNotice -> closeRes.message
+            }
+            saveHistory(userQuery, reply, "APP_CLOSE")
+            return@withContext AriaCommandResult.TextResponse(reply, "APP_CLOSE")
+        }
+
         // 2. ARIA Internal Tools (Notepad & Calculator)
         if (queryLower.contains("open notepad") || queryLower.contains("calculator") || queryLower.contains("kholo calculator") || queryLower.contains("notes")) {
             if (queryLower.contains("calculator") || queryLower.contains("calc")) {
@@ -747,26 +801,32 @@ class AriaCommandProcessor(
             }
         }
 
-        // 4. Reminders set command
+        // 4. Recurring & One-Time Reminders set command
         if (queryLower.contains("remind me") || queryLower.contains("reminder") || queryLower.contains("yaad dilana") || queryLower.contains("set reminder")) {
-            val (task, timeStr) = extractReminderTaskAndTime(userQuery)
+            val parsed = com.example.notification.RecurringReminderParser.parse(userQuery)
             val insertedId = ariaDao.insertReminder(
                 ReminderEntity(
-                    title = task,
-                    timeString = timeStr
+                    title = parsed.title,
+                    timeString = parsed.timeString,
+                    recurrenceType = parsed.recurrenceType,
+                    recurrenceDayOfWeek = parsed.recurrenceDayOfWeek,
+                    recurrenceLabel = parsed.recurrenceLabel
                 )
             )
             com.example.notification.AriaNotificationScheduler.scheduleReminderNotification(
                 context = context,
                 reminderId = insertedId,
-                title = task,
-                timeString = timeStr
+                title = parsed.title,
+                timeString = parsed.timeString,
+                recurrenceType = parsed.recurrenceType,
+                recurrenceDayOfWeek = parsed.recurrenceDayOfWeek
             )
-            val logMsg = "ARIA_REMINDER: Voice reminder created with ID=$insertedId -> title='$task', time='$timeStr' saved in Room DB and scheduled local push notification"
+            val logMsg = "ARIA_REMINDER: Voice reminder created with ID=$insertedId -> title='${parsed.title}', time='${parsed.timeString}', recurrence='${parsed.recurrenceType}' saved in Room DB"
             android.util.Log.d("ARIA_REMINDER", logMsg)
             println("[$logMsg]")
 
-            val reply = "Ji Boss! Reminder set kar diya hai: '$task' at $timeStr."
+            val recurrenceText = if (parsed.recurrenceLabel.isNotBlank()) " (${parsed.recurrenceLabel})" else ""
+            val reply = "Ji Boss! Reminder set kar diya hai: '${parsed.title}' at ${parsed.timeString}$recurrenceText."
             saveHistory(userQuery, reply, "REMINDER")
             return@withContext AriaCommandResult.TextResponse(reply, "REMINDER")
         }

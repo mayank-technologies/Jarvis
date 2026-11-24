@@ -29,9 +29,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
@@ -87,6 +89,7 @@ import com.example.assistant.whatsapp.WhatsAppAutomationManager
 import com.example.data.MemoryFactEntity
 import com.example.speech.ArcVoiceGender
 import com.example.ui.AriaViewModel
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.CarbonBlack
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DeepSpace
@@ -125,6 +128,7 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val voiceGender by viewModel.voiceGender.collectAsState()
+    val isDarkTheme by viewModel.isDarkTheme.collectAsState()
     val notificationAppPrefs by viewModel.notificationAppPrefs.collectAsState()
     val memories by viewModel.longTermMemories.collectAsState()
     val pendingSensitiveMemory by viewModel.pendingSensitiveMemory.collectAsState()
@@ -275,6 +279,74 @@ fun SettingsScreen(
             }
 
             // -----------------------------------------------------------------
+            // 0. APPEARANCE SECTION (Jarvis Dark / High-Contrast Light)
+            // -----------------------------------------------------------------
+            item {
+                SettingsSectionCard(
+                    icon = if (isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
+                    iconTint = if (isDarkTheme) ElectricCyan else WarningAmber,
+                    title = "0. APPEARANCE (HUD THEME)",
+                    headerTestTag = "settings_section_theme"
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(DeepSpace.copy(alpha = 0.72f))
+                            .border(1.dp, GlassBorderCyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                            .clickable {
+                                val next = viewModel.toggleTheme()
+                                statusBanner = if (next) {
+                                    "Jarvis Dark Mode enabled."
+                                } else {
+                                    "High-Contrast Light Mode enabled."
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text(
+                                text = if (isDarkTheme) "Theme: Jarvis Dark" else "Theme: High-Contrast Light",
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (isDarkTheme) {
+                                    "Obsidian canvas · Luminous cyan glassmorphism"
+                                } else {
+                                    "Daylight frosted glass · High-contrast obsidian & cobalt inks"
+                                },
+                                color = if (isDarkTheme) ElectricCyan else TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Switch(
+                            checked = !isDarkTheme,
+                            onCheckedChange = { lightSelected ->
+                                viewModel.setDarkTheme(!lightSelected)
+                                statusBanner = if (lightSelected) {
+                                    "High-Contrast Light Mode enabled."
+                                } else {
+                                    "Jarvis Dark Mode enabled."
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ArcTheme.colors.onAccent,
+                                checkedTrackColor = ElectricCyan,
+                                uncheckedThumbColor = ArcTheme.colors.onAccent,
+                                uncheckedTrackColor = HologramBlue
+                            ),
+                            modifier = Modifier.testTag("settings_theme_switch")
+                        )
+                    }
+                }
+            }
+
+            // -----------------------------------------------------------------
             // 1. VOICE SECTION (Male / Female Toggle)
             // -----------------------------------------------------------------
             item {
@@ -326,9 +398,9 @@ fun SettingsScreen(
                                 statusBanner = "Voice switched to ${if (checked) "Female (Aoede / Rachel)" else "Male (Charon / Adam)"}."
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = DeepSpace,
+                                checkedThumbColor = ArcTheme.colors.onAccent,
                                 checkedTrackColor = HologramBlue,
-                                uncheckedThumbColor = DeepSpace,
+                                uncheckedThumbColor = ArcTheme.colors.onAccent,
                                 uncheckedTrackColor = ElectricCyan
                             ),
                             modifier = Modifier.testTag("settings_voice_gender_switch")
@@ -471,7 +543,7 @@ fun SettingsScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan),
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
-                                    Text("Confirm Save", color = DeepSpace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("Confirm Save", color = ArcTheme.colors.onAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                                 TextButton(
                                     onClick = { viewModel.dismissPendingSensitiveMemory() },
@@ -491,7 +563,7 @@ fun SettingsScreen(
                             onClick = { showAddMemoryDialog = true },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ElectricCyan,
-                                contentColor = DeepSpace
+                                contentColor = ArcTheme.colors.onAccent
                             ),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
@@ -692,7 +764,7 @@ fun SettingsScreen(
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ElectricEmerald,
-                            contentColor = DeepSpace
+                            contentColor = ArcTheme.colors.onAccent
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -797,7 +869,7 @@ fun SettingsScreen(
                             onClick = { showAboutPrivacyDialog = true },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ElectricCyan,
-                                contentColor = DeepSpace
+                                contentColor = ArcTheme.colors.onAccent
                             ),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
@@ -899,7 +971,7 @@ fun SettingsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) {
-                    Text("Save", color = DeepSpace, fontWeight = FontWeight.Bold)
+                    Text("Save", color = ArcTheme.colors.onAccent, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -910,7 +982,7 @@ fun SettingsScreen(
                     Text("Cancel", color = TextSecondary)
                 }
             },
-            containerColor = Color(0xFF0F172A),
+            containerColor = ArcTheme.colors.elevatedContainer,
             shape = RoundedCornerShape(20.dp)
         )
     }
@@ -1017,7 +1089,7 @@ private fun NotificationAppToggleRow(
             checked = pref.isEnabled,
             onCheckedChange = onToggle,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = DeepSpace,
+                checkedThumbColor = ArcTheme.colors.onAccent,
                 checkedTrackColor = ElectricEmerald,
                 uncheckedThumbColor = TextSecondary,
                 uncheckedTrackColor = GlassBackground

@@ -6,9 +6,12 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.toArgb
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -59,6 +62,7 @@ import com.example.ui.screens.QuickToolsScreen
 import com.example.ui.screens.RemindersScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.VoiceHudScreen
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.AriaTheme
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DeepSpace
@@ -109,7 +113,19 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            AriaTheme {
+            val isDarkTheme by viewModel.isDarkTheme.collectAsState()
+            LaunchedEffect(isDarkTheme) {
+                val barStyle = if (isDarkTheme) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+            AriaTheme(darkTheme = isDarkTheme) {
                 val isInitializing by viewModel.isInitializing.collectAsState()
                 val isOnboardingComplete by viewModel.isOnboardingComplete.collectAsState()
                 val isPermissionsGranted by viewModel.isPermissionsGranted.collectAsState()
@@ -266,9 +282,9 @@ fun AriaMainApp(viewModel: AriaViewModel) {
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
             NavigationBar(
-                containerColor = Color(0xFF0F172A),
+                containerColor = ArcTheme.colors.elevatedContainer,
                 contentColor = CyberCyan,
-                tonalElevation = 12.dp
+                tonalElevation = if (ArcTheme.colors.isDark) 12.dp else 4.dp
             ) {
                 NavigationBarItem(
                     selected = selectedTab == 0,

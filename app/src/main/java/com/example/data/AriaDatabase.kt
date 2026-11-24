@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ReminderEntity::class, VoiceHistoryEntity::class, MemoryFactEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AriaDatabase : RoomDatabase() {
@@ -41,6 +41,18 @@ abstract class AriaDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Explicit non-destructive migration from v2 to v3 adding recurring reminder columns
+         * while preserving all existing reminders, voice history, and long-term memories.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `reminders` ADD COLUMN `recurrenceType` TEXT NOT NULL DEFAULT 'NONE'")
+                db.execSQL("ALTER TABLE `reminders` ADD COLUMN `recurrenceDayOfWeek` INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE `reminders` ADD COLUMN `recurrenceLabel` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): AriaDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -48,7 +60,7 @@ abstract class AriaDatabase : RoomDatabase() {
                     AriaDatabase::class.java,
                     "aria_assistant_db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()
                 INSTANCE = instance

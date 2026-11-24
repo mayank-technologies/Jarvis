@@ -216,6 +216,118 @@ class AriaAccessibilityGestureService : AccessibilityService() {
                 message = "Form auto-fill timeout ho gaya, Boss."
             )
         }
+
+        /**
+         * Returns true if an AccessibilityNode represents a clickable YouTube / browser Skip Ad button
+         * (and NOT a non-clickable countdown like "Skip in 3s").
+         */
+        fun isYouTubeSkipAdNode(
+            text: String?,
+            contentDesc: String?,
+            viewIdName: String?
+        ): Boolean {
+            val combinedText = listOfNotNull(text, contentDesc).joinToString(" ").trim().lowercase()
+            val idLower = viewIdName?.trim()?.lowercase().orEmpty()
+
+            if (idLower.contains("skip_ad_button") || idLower.endsWith(":id/skip_ad") || idLower.contains("skip_button")) {
+                // Ensure countdown hasn't disabled it with "skip in 5"
+                if (!combinedText.contains("skip in ") && !combinedText.contains("ad in ")) {
+                    return true
+                }
+            }
+
+            if (combinedText.isBlank()) return false
+            if (combinedText.contains("skip in ") || combinedText.contains("can skip in") || combinedText.contains("ad will end")) {
+                return false
+            }
+
+            return combinedText == "skip" ||
+                combinedText == "skip ad" ||
+                combinedText == "skip ads" ||
+                combinedText == "skip trial" ||
+                combinedText.startsWith("skip ad") ||
+                combinedText.startsWith("skip ads")
+        }
+
+        fun hasAdCountdownTimer(texts: List<String>): Boolean {
+            return texts.any { raw ->
+                val lower = raw.lowercase()
+                lower.contains("skip in") ||
+                    lower.contains("you can skip") ||
+                    lower.contains("video will play after ad") ||
+                    lower.contains("sponsored") ||
+                    Regex("ad\\s*\\d+\\s*of\\s*\\d+").containsMatchIn(lower)
+            }
+        }
+
+        fun isRecentsClearAllNode(
+            text: String?,
+            contentDesc: String?,
+            viewIdName: String?
+        ): Boolean {
+            val t = text?.trim()?.lowercase().orEmpty()
+            val d = contentDesc?.trim()?.lowercase().orEmpty()
+            val id = viewIdName?.trim()?.lowercase().orEmpty()
+            if (id.contains("clear_all") || id.contains("clearall") || id.contains("close_all")) return true
+            val combined = "$t $d".trim()
+            return combined == "clear all" ||
+                combined == "close all" ||
+                combined == "clear" ||
+                combined.contains("clear all apps") ||
+                combined.contains("close all apps")
+        }
+
+        fun skipYouTubeAd(callback: (GestureResult) -> Unit) {
+            val service = instance
+            if (service == null) {
+                callback(
+                    GestureResult.Failure(
+                        "YouTube ad skip karne ke liye ARC Accessibility Service ON kijiye (Settings > Accessibility)."
+                    )
+                )
+                return
+            }
+            service.performYouTubeSkipAd(callback)
+        }
+
+        suspend fun skipYouTubeAdSuspend(): GestureResult {
+            return withTimeoutOrNull(4000L) {
+                suspendCancellableCoroutine { cont ->
+                    skipYouTubeAd { res ->
+                        if (cont.isActive) cont.resume(res)
+                    }
+                }
+            } ?: GestureResult.Failure("Abhi skip option nahi hai, thoda wait karo.")
+        }
+
+        /**
+         * Best-effort Android background task purge:
+         * Android OS security restrictions prevent third-party apps from force-killing arbitrary
+         * background apps programmatically. When Accessibility is active, ARC opens the system
+         * Recents overview and attempts to tap the system "Clear all" / "Close all" button.
+         */
+        fun openRecentsAndClearAllBestEffort(callback: (GestureResult) -> Unit) {
+            val service = instance
+            if (service == null) {
+                callback(
+                    GestureResult.Failure(
+                        "Android OS security restrictions ke karan ARC dusre apps ko directly force-close nahi kar sakta. Bulk cleanup ke liye ARC Accessibility ON kijiye."
+                    )
+                )
+                return
+            }
+            service.performRecentsClearAllBestEffort(callback)
+        }
+
+        suspend fun openRecentsAndClearAllBestEffortSuspend(): GestureResult {
+            return withTimeoutOrNull(5000L) {
+                suspendCancellableCoroutine { cont ->
+                    openRecentsAndClearAllBestEffort { res ->
+                        if (cont.isActive) cont.resume(res)
+                    }
+                }
+            } ?: GestureResult.Failure("Recents tray cleanup timeout ho gaya, Boss.")
+        }
     }
 
     override fun onServiceConnected() {
@@ -799,5 +911,167 @@ class AriaAccessibilityGestureService : AccessibilityService() {
         @Suppress("DEPRECATION")
         parent.recycle()
         return labels.joinToString(" ").takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Scans active screen tree (YouTube app or browser player) for "Skip Ad" / "Skip Ads" / "Skip"
+     * and invokes ACTION_CLICK or coordinate dispatchGesture().
+     */
+    private fun performYouTubeSkipAd(callback: (GestureResult) -> Unit) {
+        val rootNode = rootInActiveWindow
+        if (rootNode == null) {
+            callback(GestureResult.Failure("Abhi skip option nahi hai, thoda wait karo."))
+            return
+        }
+
+        val skipCandidates = mutableListOf<AccessibilityNodeInfo>()
+        collectMatchingNodesByPredicate(rootNode, skipCandidates) { node ->
+            isYouTubeSkipAdNode(
+                text = node.text?.toString(),
+                contentDesc = node.contentDescription?.toString(),
+                viewIdName = node.viewIdResourceName
+            )
+        }
+
+        if (skipCandidates.isNotEmpty()) {
+            val clicked = clickNodeOrCoordinates(
+                node = skipCandidates.first(),
+                successMsg = "Ad skip kar diya hai, Boss! ⏭️",
+                failureMsg = "Skip button mila lekin tap fail ho gaya.",
+                rootNode = rootNode,
+                callback = callback
+            )
+            if (!clicked) {
+                // fallback already handles callback when bounds exist
+            }
+            return
+        }
+
+        val visibleTexts = mutableListOf<String>()
+        traverseNodeForText(rootNode, visibleTexts)
+        @Suppress("DEPRECATION")
+        rootNode.recycle()
+
+        if (hasAdCountdownTimer(visibleTexts)) {
+            callback(GestureResult.Failure("Abhi skip option nahi hai, thoda wait karo (countdown chal raha hai)."))
+        } else {
+            callback(GestureResult.Failure("Abhi skip option nahi hai, thoda wait karo."))
+        }
+    }
+
+    /**
+     * NOTE ON ANDROID OS SECURITY RESTRICTIONS:
+     * Android does NOT permit third-party apps to call ActivityManager.forceStopPackage() or
+     * kill background processes of other applications (reserved for system/device-owner apps).
+     * This best-effort helper opens System Recents via GLOBAL_ACTION_RECENTS and taps "Clear all"
+     * when exposed by the launcher/SystemUI.
+     */
+    private fun performRecentsClearAllBestEffort(callback: (GestureResult) -> Unit) {
+        val recentsOpened = performGlobalAction(GLOBAL_ACTION_RECENTS)
+        if (!recentsOpened) {
+            callback(
+                GestureResult.Failure(
+                    "Android OS restriction ke karan background apps directly band nahi kiye ja sakte, aur Recents screen bhi nahi khul saki."
+                )
+            )
+            return
+        }
+
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val rootNode = rootInActiveWindow
+            if (rootNode == null) {
+                callback(
+                    GestureResult.Success(
+                        "Recents tray khol diya hai. Android OS security restriction ke karan third-party apps khud Force Stop nahi kar sakte — aap swipe karke close kar sakte hain."
+                    )
+                )
+                return@postDelayed
+            }
+
+            val clearNodes = mutableListOf<AccessibilityNodeInfo>()
+            collectMatchingNodesByPredicate(rootNode, clearNodes) { node ->
+                isRecentsClearAllNode(
+                    text = node.text?.toString(),
+                    contentDesc = node.contentDescription?.toString(),
+                    viewIdName = node.viewIdResourceName
+                )
+            }
+
+            if (clearNodes.isNotEmpty()) {
+                clickNodeOrCoordinates(
+                    node = clearNodes.first(),
+                    successMsg = "Recents khol kar Clear All trigger kar diya hai, Boss! (System UI best-effort cleanup)",
+                    failureMsg = "Recents khol diya hai — Clear All par manually tap karein.",
+                    rootNode = rootNode,
+                    callback = callback
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                rootNode.recycle()
+                callback(
+                    GestureResult.Success(
+                        "Recents tray khol diya hai. Android OS restriction ke karan 'Clear All' button system UI me exposed nahi mila — aap apps swipe karke band kar sakte hain."
+                    )
+                )
+            }
+        }, 650L)
+    }
+
+    private fun collectMatchingNodesByPredicate(
+        node: AccessibilityNodeInfo?,
+        results: MutableList<AccessibilityNodeInfo>,
+        predicate: (AccessibilityNodeInfo) -> Boolean
+    ) {
+        if (node == null) return
+        if (predicate(node)) {
+            results.add(node)
+        }
+        for (i in 0 until node.childCount) {
+            collectMatchingNodesByPredicate(node.getChild(i), results, predicate)
+        }
+    }
+
+    private fun clickNodeOrCoordinates(
+        node: AccessibilityNodeInfo,
+        successMsg: String,
+        failureMsg: String,
+        rootNode: AccessibilityNodeInfo,
+        callback: (GestureResult) -> Unit
+    ): Boolean {
+        if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            @Suppress("DEPRECATION")
+            rootNode.recycle()
+            callback(GestureResult.Success(successMsg))
+            return true
+        }
+        val parent = node.parent
+        if (parent != null && parent.isClickable) {
+            val parentClicked = parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            @Suppress("DEPRECATION")
+            parent.recycle()
+            if (parentClicked) {
+                @Suppress("DEPRECATION")
+                rootNode.recycle()
+                callback(GestureResult.Success(successMsg))
+                return true
+            }
+        }
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        @Suppress("DEPRECATION")
+        rootNode.recycle()
+
+        if (!bounds.isEmpty) {
+            dispatchTapAt(
+                x = bounds.centerX().toFloat(),
+                y = bounds.centerY().toFloat(),
+                successMessage = successMsg,
+                failureMessage = failureMsg,
+                callback = callback
+            )
+            return true
+        }
+        callback(GestureResult.Failure(failureMsg))
+        return false
     }
 }

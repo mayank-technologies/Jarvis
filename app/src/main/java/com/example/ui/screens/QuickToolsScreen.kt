@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.AriaViewModel
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DeepSpace
 import com.example.ui.theme.ElectricBlue
@@ -199,7 +200,7 @@ fun QuickToolsScreen(
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = CyberCyan)
                         ) {
-                            Text("Grant Permission", color = DeepSpace, fontWeight = FontWeight.Bold)
+                            Text("Grant Permission", color = ArcTheme.colors.onAccent, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -246,7 +247,7 @@ fun QuickToolsScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = CyberCyan),
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Text("Understood", color = DeepSpace, fontWeight = FontWeight.Bold)
+                        Text("Understood", color = ArcTheme.colors.onAccent, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -319,7 +320,7 @@ fun QuickToolsScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = CyberCyan),
                             modifier = Modifier.weight(1.3f)
                         ) {
-                            Text("Open Settings", color = DeepSpace, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text("Open Settings", color = ArcTheme.colors.onAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
                 }
@@ -370,7 +371,7 @@ fun QuickToolsScreen(
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = CyberCyan)
                         ) {
-                            Text("Save Name", color = DeepSpace, fontWeight = FontWeight.Bold)
+                            Text("Save Name", color = ArcTheme.colors.onAccent, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -411,7 +412,7 @@ fun QuickToolsScreen(
                 shape = RoundedCornerShape(20.dp),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    if (isSharingActive) Color(0xFFEF4444) else CyberCyan.copy(alpha = 0.5f)
+                    if (isSharingActive) ArcTheme.colors.dangerRed else CyberCyan.copy(alpha = 0.5f)
                 )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -423,7 +424,7 @@ fun QuickToolsScreen(
                             modifier = Modifier
                                 .size(44.dp)
                                 .background(
-                                    if (isSharingActive) Color(0xFFEF4444).copy(alpha = 0.2f)
+                                    if (isSharingActive) ArcTheme.colors.dangerRed.copy(alpha = 0.2f)
                                     else CyberCyan.copy(alpha = 0.15f),
                                     CircleShape
                                 ),
@@ -432,7 +433,7 @@ fun QuickToolsScreen(
                             Icon(
                                 imageVector = if (isSharingActive) Icons.Default.StopScreenShare else Icons.Default.ScreenShare,
                                 contentDescription = "Screen Share",
-                                tint = if (isSharingActive) Color(0xFFEF4444) else CyberCyan,
+                                tint = if (isSharingActive) ArcTheme.colors.dangerRed else CyberCyan,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -451,14 +452,14 @@ fun QuickToolsScreen(
                                         modifier = Modifier
                                             .size(8.dp)
                                             .clip(CircleShape)
-                                            .background(Color(0xFFEF4444))
+                                            .background(ArcTheme.colors.dangerRed)
                                     )
                                 }
                             }
                             Text(
                                 text = if (isSharingActive) "Screen sharing LIVE with floating overlay control"
                                 else "MediaProjection capture with floating bubble & 1-tap close",
-                                color = if (isSharingActive) Color(0xFFEF4444) else TextSecondary,
+                                color = if (isSharingActive) ArcTheme.colors.dangerRed else TextSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSharingActive) FontWeight.Bold else FontWeight.Normal
                             )
@@ -483,7 +484,7 @@ fun QuickToolsScreen(
                                 onClick = {
                                     AriaScreenShareManager.stopScreenShare(context)
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                                colors = ButtonDefaults.buttonColors(containerColor = ArcTheme.colors.dangerRed),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -514,11 +515,11 @@ fun QuickToolsScreen(
                                 Icon(
                                     imageVector = Icons.Default.ScreenShare,
                                     contentDescription = "Start",
-                                    tint = DeepSpace,
+                                    tint = ArcTheme.colors.onAccent,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Share Screen", color = DeepSpace, fontWeight = FontWeight.Bold)
+                                Text("Share Screen", color = ArcTheme.colors.onAccent, fontWeight = FontWeight.Bold)
                             }
 
                             if (!AriaScreenShareManager.isOverlayPermissionGranted(context)) {
@@ -690,11 +691,11 @@ fun QuickToolsScreen(
                                     Icon(
                                         imageVector = Icons.Default.GraphicEq,
                                         contentDescription = "Test Glow",
-                                        tint = DeepSpace,
+                                        tint = ArcTheme.colors.onAccent,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Test Edge Glow", color = DeepSpace, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text("Test Edge Glow", color = ArcTheme.colors.onAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 }
 
                                 if (!AriaEdgeGlowOverlayManager.isOverlayPermissionGranted(context)) {
@@ -994,11 +995,11 @@ fun QuickToolsScreen(
                             Icon(
                                 imageVector = Icons.Default.KeyboardDoubleArrowUp,
                                 contentDescription = "Swipe Up",
-                                tint = DeepSpace,
+                                tint = ArcTheme.colors.onAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Test Scroll", color = DeepSpace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text("Test Scroll", color = ArcTheme.colors.onAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
 
                         Button(
@@ -1021,11 +1022,11 @@ fun QuickToolsScreen(
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
                                 contentDescription = "Tap Center",
-                                tint = DeepSpace,
+                                tint = ArcTheme.colors.onAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Test Pause", color = DeepSpace, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            Text("Test Pause", color = ArcTheme.colors.onAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
 
                         Button(
@@ -1187,7 +1188,10 @@ fun QuickToolsScreen(
                                     viewModel.submitTextCommand("Weather in $targetCity")
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ElectricBlue,
+                                contentColor = Color.White
+                            ),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(text = "Check", fontSize = 12.sp)
@@ -1255,7 +1259,10 @@ fun QuickToolsScreen(
                                     "Error"
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ElectricCyan,
+                                contentColor = ArcTheme.colors.onAccent
+                            ),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(text = "=", fontSize = 16.sp, fontWeight = FontWeight.Bold)

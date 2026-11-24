@@ -263,6 +263,32 @@ object ClaudeReasoningEngine {
             props = JSONObject()
         )
 
+        addTool(
+            name = "analyzeClipboard",
+            description = "Reads the device clipboard ONLY on explicit user command ('Clipboard check karo', 'Ye kya hai') and detects URLs, addresses (offering Google Maps route), emails, phone numbers, or sensitive OTP/API-key warnings.",
+            props = JSONObject()
+        )
+
+        addTool(
+            name = "getMeetingBriefing",
+            description = "Fetches upcoming Calendar & reminder meetings with exact time remaining countdown, location, and notes.",
+            props = JSONObject()
+        )
+
+        addTool(
+            name = "skipYouTubeAd",
+            description = "Taps visible YouTube/browser 'Skip Ad' button via Accessibility when present, or informs user to wait.",
+            props = JSONObject()
+        )
+
+        addTool(
+            name = "closeAppsBestEffort",
+            description = "Best-effort Android app closing helper: opens Recents Clear All via Accessibility or opens App Info Force Stop screen for a named app while explaining OS restrictions.",
+            props = JSONObject().apply {
+                put("targetApp", prop("string", "Specific app name to close (e.g. 'Instagram'), or 'all' for background apps."))
+            }
+        )
+
         return tools
     }
 

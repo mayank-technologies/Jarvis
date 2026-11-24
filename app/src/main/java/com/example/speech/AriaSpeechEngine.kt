@@ -148,6 +148,12 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
 
+    private val _isMicMuted = MutableStateFlow(
+        context.getSharedPreferences("aria_prefs", Context.MODE_PRIVATE)
+            .getBoolean(KEY_MIC_MUTED, false)
+    )
+    val isMicMuted: StateFlow<Boolean> = _isMicMuted.asStateFlow()
+
     private val _micVolumeLevel = MutableStateFlow(0f)
     val micVolumeLevel: StateFlow<Float> = _micVolumeLevel.asStateFlow()
 
@@ -189,6 +195,7 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
     private var onSpeechResultListener: ((String) -> Unit)? = null
     private var onSpeechErrorListener: ((SpeechErrorInfo) -> Unit)? = null
     private var onWakeWordDetectedListener: ((WakeWordParseResult, String) -> Unit)? = null
+    private var onBargeInSpeechDetectedListener: ((String) -> Unit)? = null
     private var wakeWordJob: Job? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -209,6 +216,10 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
 
     fun setOnSpeechErrorListener(listener: (SpeechErrorInfo) -> Unit) {
         onSpeechErrorListener = listener
+    }
+
+    fun setOnBargeInSpeechDetectedListener(listener: (String) -> Unit) {
+        onBargeInSpeechDetectedListener = listener
     }
 
     fun clearSpeechError() {
@@ -678,6 +689,45 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
         return newMutedState
     }
 
+    fun setMicMuted(muted: Boolean) {
+        _isMicMuted.value = muted
+        context.getSharedPreferences("aria_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_MIC_MUTED, muted)
+            .apply()
+        if (muted) {
+            wakeWordJob?.cancel()
+            isManualCommandListening = false
+            partialWakeMatchedInSession = false
+            _isListening.value = false
+            _micVolumeLevel.value = 0f
+            _partialTranscript.value = ""
+            val cancelBlock = {
+                try {
+                    isIgnoringStaleCancelErrors = true
+                    speechRecognizer?.cancel()
+                    isIgnoringStaleCancelErrors = false
+                } catch (_: Exception) {
+                    isIgnoringStaleCancelErrors = false
+                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) cancelBlock() else mainHandler.post { cancelBlock() }
+            _wakeWordState.value = WakeWordState.OFF
+            Log.d(MIC_DEBUG_TAG, "Mic MUTED -> wake-word & command mic suspended")
+        } else {
+            Log.d(MIC_DEBUG_TAG, "Mic UNMUTED -> restoring mic standby")
+            if (_isWakeWordModeEnabled.value) {
+                setWakeWordModeEnabled(true)
+            }
+        }
+    }
+
+    fun toggleMicMute(): Boolean {
+        val next = !_isMicMuted.value
+        setMicMuted(next)
+        return next
+    }
+
     fun setSpeechRate(rate: Float) {
         _speechRate.value = rate
         nativeTts?.setSpeechRate(rate)
@@ -727,7 +777,7 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
                     _wakeWordState.value = WakeWordState.STANDBY_LISTENING
                 }
             }
-        } else if (_isWakeWordModeEnabled.value && !isManualCommandListening) {
+        } else if (_isWakeWordModeEnabled.value && !isManualCommandListening && !_isMicMuted.value) {
             scheduleWakeWordLoop(450L)
         }
     }
@@ -736,6 +786,10 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
         _isWakeWordModeEnabled.value = enabled
         if (enabled) {
             when {
+                _isMicMuted.value -> {
+                    wakeWordJob?.cancel()
+                    _wakeWordState.value = WakeWordState.OFF
+                }
                 !hasAudioPermission() -> {
                     _wakeWordState.value = WakeWordState.PERMISSION_REQUIRED
                 }
@@ -776,11 +830,12 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
     }
 
     fun scheduleWakeWordLoop(delayMs: Long = 800L) {
-        if (!_isWakeWordModeEnabled.value) return
+        if (!_isWakeWordModeEnabled.value || _isMicMuted.value) return
         wakeWordJob?.cancel()
         wakeWordJob = engineScope.launch(Dispatchers.Main) {
             kotlinx.coroutines.delay(delayMs)
             if (_isWakeWordModeEnabled.value &&
+                !_isMicMuted.value &&
                 !isManualCommandListening &&
                 !isExternalMicBusy &&
                 !_isSpeaking.value &&
@@ -792,6 +847,11 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
     }
 
     private fun startWakeWordListening() {
+        if (_isMicMuted.value) {
+            _wakeWordState.value = WakeWordState.OFF
+            _isListening.value = false
+            return
+        }
         if (!hasAudioPermission()) {
             _wakeWordState.value = WakeWordState.PERMISSION_REQUIRED
             _isListening.value = false
@@ -985,7 +1045,13 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
      * continuous JARVIS/ARC wake-word detection. Also directly testable in JVM unit tests.
      */
     fun processRecognizedSpeech(text: String, isPartial: Boolean) {
+        if (_isMicMuted.value) return
         val trimmed = text.trim()
+
+        if (_isSpeaking.value && trimmed.length >= 3) {
+            stopSpeaking()
+            onBargeInSpeechDetectedListener?.invoke(trimmed)
+        }
 
         if (isManualCommandListening) {
             if (isPartial) {
@@ -1072,6 +1138,21 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
             "startListening called | hasAudioPermission=$hasPerm | recognizerAvailable=$recognizerAvailable | externalMicBusy=$isExternalMicBusy"
         )
         println("[$MIC_DEBUG_TAG] startListening | perm=$hasPerm | avail=$recognizerAvailable | externalBusy=$isExternalMicBusy")
+
+        if (_isMicMuted.value) {
+            isManualCommandListening = false
+            _isListening.value = false
+            val errInfo = SpeechErrorInfo(
+                errorCode = -4,
+                codeName = "MIC_MUTED",
+                userMessage = "Microphone is MUTED. Tap the Mic toggle to unmute before speaking."
+            )
+            _lastSpeechError.value = errInfo
+            Log.d(MIC_DEBUG_TAG, "Aborting startListening: Mic is MUTED")
+            onSpeechErrorListener?.invoke(errInfo)
+            onResult("")
+            return
+        }
 
         if (!hasPerm) {
             isManualCommandListening = false
@@ -1218,6 +1299,7 @@ class AriaSpeechEngine(private val context: Context) : TextToSpeech.OnInitListen
     companion object {
         const val VOICE_DEBUG_TAG = "ARC_VOICE_DEBUG"
         const val MIC_DEBUG_TAG = "ARC_MIC_DEBUG"
+        const val KEY_MIC_MUTED = "arc_mic_muted"
         const val DEFAULT_MALE_VOICE_ID = "pNInz6obpgDQGcFmaJgB" // Adam (Male)
 
         fun describeSpeechError(errorCode: Int): SpeechErrorInfo {

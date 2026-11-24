@@ -86,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.AssistantStatus
 import com.example.ui.components.ParticleAvatar3D
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.CarbonBlack
 import com.example.ui.theme.CobaltTech
 import com.example.ui.theme.DarkTitanium
@@ -256,6 +257,8 @@ fun OnboardingScreen(
                             )
                     )
 
+                    val sheenColor = ArcTheme.colors.glassSheen
+                    val fieldGlowColor = ElectricCyan.copy(alpha = if (isInputFocused) 0.42f else 0.24f)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -274,7 +277,7 @@ fun OnboardingScreen(
                                 drawRect(
                                     brush = Brush.verticalGradient(
                                         colors = listOf(
-                                            Color.White.copy(alpha = 0.07f),
+                                            sheenColor,
                                             Color.Transparent
                                         ),
                                         startY = 0f,
@@ -317,7 +320,7 @@ fun OnboardingScreen(
                                         drawCircle(
                                             brush = Brush.radialGradient(
                                                 colors = listOf(
-                                                    ElectricCyan.copy(alpha = if (isInputFocused) 0.42f else 0.24f),
+                                                    fieldGlowColor,
                                                     Color.Transparent
                                                 )
                                             ),
@@ -454,6 +457,12 @@ private fun OnboardingCoreHeader(
         label = "header_shimmer_phase"
     )
 
+    val headerCyan = ElectricCyan
+    val headerHolo = HologramBlue
+    val headerCobalt = ElectricBlue
+    val headerCrosshairBase = if (ArcTheme.colors.isDark) Color.White else ElectricCyan
+    val headerSheen = ArcTheme.colors.glassSheen
+
     Box(
         modifier = Modifier.size(outerSize),
         contentAlignment = Alignment.Center
@@ -465,9 +474,9 @@ private fun OnboardingCoreHeader(
             drawCircle(
                 brush = Brush.radialGradient(
                     colorStops = arrayOf(
-                        0.0f to ElectricCyan.copy(alpha = 0.17f * glowPulse),
-                        0.48f to HologramBlue.copy(alpha = 0.10f * glowPulse),
-                        0.78f to ElectricBlue.copy(alpha = 0.04f),
+                        0.0f to headerCyan.copy(alpha = 0.17f * glowPulse),
+                        0.48f to headerHolo.copy(alpha = 0.10f * glowPulse),
+                        0.78f to headerCobalt.copy(alpha = 0.04f),
                         1.0f to Color.Transparent
                     ),
                     center = center,
@@ -483,13 +492,13 @@ private fun OnboardingCoreHeader(
                 val r = size.minDimension * sp.radiusFraction + sin(drift * 0.65f) * 2.2.dp.toPx()
                 val px = center.x + cos(sp.angleRad) * r
                 val py = center.y + sin(sp.angleRad) * r
-                val dotColor = if (sp.isCyan) ElectricCyan else HologramBlue
+                val dotColor = if (sp.isCyan) headerCyan else headerHolo
                 val radiusPx = sp.sizeDp.dp.toPx()
 
                 if (sp.isCrosshair) {
                     val arm = radiusPx * 2.1f
                     drawLine(
-                        color = Color.White.copy(alpha = alpha * 0.85f),
+                        color = headerCrosshairBase.copy(alpha = alpha * 0.85f),
                         start = Offset(px - arm, py),
                         end = Offset(px + arm, py),
                         strokeWidth = 0.9.dp.toPx(),
@@ -547,7 +556,7 @@ private fun OnboardingCoreHeader(
                     drawCircle(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.09f),
+                                headerSheen,
                                 Color.Transparent
                             ),
                             startY = 0f,
@@ -611,6 +620,9 @@ private fun OnboardingGlowButton(
     )
 
     val shape = RoundedCornerShape(22.dp)
+    val haloCyan = ElectricCyan.copy(alpha = glowStrength)
+    val haloHolo = HologramBlue.copy(alpha = glowStrength * 0.9f)
+    val haloCobalt = CobaltTech.copy(alpha = glowStrength * 0.8f)
 
     Box(
         modifier = modifier
@@ -619,11 +631,7 @@ private fun OnboardingGlowButton(
                 // Soft outer accent halo amplifying smoothly on hover or press
                 drawRoundRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            ElectricCyan.copy(alpha = glowStrength),
-                            HologramBlue.copy(alpha = glowStrength * 0.9f),
-                            CobaltTech.copy(alpha = glowStrength * 0.8f)
-                        )
+                        colors = listOf(haloCyan, haloHolo, haloCobalt)
                     ),
                     cornerRadius = CornerRadius(26.dp.toPx(), 26.dp.toPx()),
                     style = Stroke(width = if (isPressed || isHovered) 11.dp.toPx() else 6.dp.toPx())
@@ -649,7 +657,7 @@ private fun OnboardingGlowButton(
             )
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(color = DeepSpace.copy(alpha = 0.25f)),
+                indication = ripple(color = ArcTheme.colors.onAccent.copy(alpha = 0.25f)),
                 onClick = onClick
             ),
         contentAlignment = Alignment.Center
@@ -660,7 +668,7 @@ private fun OnboardingGlowButton(
         ) {
             Text(
                 text = text,
-                color = DeepSpace,
+                color = ArcTheme.colors.onAccent,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.8.sp
@@ -669,7 +677,7 @@ private fun OnboardingGlowButton(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = "Continue",
-                tint = DeepSpace,
+                tint = ArcTheme.colors.onAccent,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -716,6 +724,11 @@ private fun OnboardingHudBackdrop(modifier: Modifier = Modifier) {
         label = "drift_phase"
     )
 
+    val bgCyan = ElectricCyan
+    val bgBlue = ElectricBlue
+    val bgCobalt = CobaltTech
+    val bgHolo = HologramBlue
+
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -724,8 +737,8 @@ private fun OnboardingHudBackdrop(modifier: Modifier = Modifier) {
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    ElectricCyan.copy(alpha = 0.11f),
-                    ElectricBlue.copy(alpha = 0.05f),
+                    bgCyan.copy(alpha = 0.11f),
+                    bgBlue.copy(alpha = 0.05f),
                     Color.Transparent
                 ),
                 center = Offset(w * 0.5f, h * 0.26f),
@@ -737,7 +750,7 @@ private fun OnboardingHudBackdrop(modifier: Modifier = Modifier) {
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    CobaltTech.copy(alpha = 0.07f),
+                    bgCobalt.copy(alpha = 0.07f),
                     Color.Transparent
                 ),
                 center = Offset(w * 0.5f, h * 0.86f),
@@ -747,7 +760,7 @@ private fun OnboardingHudBackdrop(modifier: Modifier = Modifier) {
 
         // Faint blueprint HUD coordinate grid
         val stepPx = 44.dp.toPx()
-        val gridLineColor = ElectricCyan.copy(alpha = 0.032f)
+        val gridLineColor = bgCyan.copy(alpha = 0.032f)
         var x = stepPx
         while (x < w) {
             drawLine(
@@ -774,7 +787,7 @@ private fun OnboardingHudBackdrop(modifier: Modifier = Modifier) {
             val shimmer = 0.5f + 0.5f * sin(driftPhase + star.phase)
             val px = star.xFraction * w + cos(driftPhase * 0.5f + star.phase) * 3.dp.toPx()
             val py = star.yFraction * h + sin(driftPhase * 0.5f + star.phase) * 3.dp.toPx()
-            val color = if (star.isCyan) ElectricCyan else HologramBlue
+            val color = if (star.isCyan) bgCyan else bgHolo
             drawCircle(
                 color = color.copy(alpha = 0.08f + shimmer * 0.16f),
                 radius = star.radiusDp.dp.toPx(),

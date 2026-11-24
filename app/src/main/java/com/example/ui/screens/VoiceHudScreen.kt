@@ -60,8 +60,10 @@ import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
@@ -141,6 +143,7 @@ import com.example.ui.components.ListeningPulseIndicator
 import com.example.ui.components.ArcBrandLogo
 import com.example.ui.components.ParticleAvatar3D
 import com.example.ui.components.SpeechAudioVisualizer
+import com.example.ui.theme.ArcTheme
 import com.example.ui.theme.CarbonBlack
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.DeepSpace
@@ -275,6 +278,8 @@ fun VoiceHudScreen(
     val voiceHistory by viewModel.voiceHistory.collectAsState()
 
     val isMuted by viewModel.isMuted.collectAsState()
+    val isMicMuted by viewModel.isMicMuted.collectAsState()
+    val isDarkTheme by viewModel.isDarkTheme.collectAsState()
     val isSpeaking by viewModel.isSpeaking.collectAsState()
     val isWakeWordModeEnabled by viewModel.isWakeWordModeEnabled.collectAsState()
     val wakeWordState by viewModel.wakeWordState.collectAsState()
@@ -426,20 +431,41 @@ fun VoiceHudScreen(
                         .fillMaxWidth()
                         .padding(top = 4.dp)
                 ) {
-                    // Left: Hamburger Menu Button (48dp accessible target)
-                    IconButton(
-                        onClick = { scope.launch { drawerState.open() } },
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .size(48.dp)
-                            .testTag("menu_drawer_button")
+                    // Left: Hamburger Menu + Global Theme Toggle (both >= 48dp touch targets)
+                    Row(
+                        modifier = Modifier.align(Alignment.CenterStart),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = "Open ARC Menu",
-                            tint = ElectricCyan,
-                            modifier = Modifier.size(24.dp)
-                        )
+                        IconButton(
+                            onClick = { scope.launch { drawerState.open() } },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("menu_drawer_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Open ARC Menu",
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { viewModel.toggleTheme() },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("hud_theme_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = if (isDarkTheme) {
+                                    "Switch to High-Contrast Light Mode"
+                                } else {
+                                    "Switch to Jarvis Dark Mode"
+                                },
+                                tint = if (isDarkTheme) ReactorGold else ElectricCyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
 
                     // Center: Bold Glowing "ARC" Title
@@ -506,24 +532,48 @@ fun VoiceHudScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    WakeWordHudPill(
-                        isPoweredOn = isArcPoweredOn,
-                        isWakeWordEnabled = isWakeWordModeEnabled,
-                        wakeWordState = wakeWordState,
-                        wakeFlashActive = wakeFlashActive,
-                        lastWakePhrase = lastWakePhrase,
-                        micVolume = micVolumeLevel,
-                        needsMicPermission = needsMicPermission,
-                        disableAnimations = isBatterySaverActive,
-                        onClick = {
-                            if (needsMicPermission) {
-                                pendingMicStartAfterPermission = false
-                                pendingPermissionRationale = "MIC"
-                            } else {
-                                viewModel.toggleWakeWordMode()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 420.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        WakeWordHudPill(
+                            isPoweredOn = isArcPoweredOn,
+                            isMicMuted = isMicMuted,
+                            isWakeWordEnabled = isWakeWordModeEnabled,
+                            wakeWordState = wakeWordState,
+                            wakeFlashActive = wakeFlashActive,
+                            lastWakePhrase = lastWakePhrase,
+                            micVolume = micVolumeLevel,
+                            needsMicPermission = needsMicPermission,
+                            disableAnimations = isBatterySaverActive,
+                            onClick = {
+                                when {
+                                    isMicMuted -> viewModel.toggleMicMute()
+                                    needsMicPermission -> {
+                                        pendingMicStartAfterPermission = false
+                                        pendingPermissionRationale = "MIC"
+                                    }
+                                    else -> viewModel.toggleWakeWordMode()
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        MicMuteToggleChip(
+                            isMicMuted = isMicMuted,
+                            onToggle = {
+                                if (isMicMuted && needsMicPermission) {
+                                    pendingMicStartAfterPermission = false
+                                    pendingPermissionRationale = "MIC"
+                                } else {
+                                    viewModel.toggleMicMute()
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
 
                     AutoSystemsStatusBar(
                         isBackgroundWakeRunning = isBackgroundWakeRunning,
@@ -605,6 +655,7 @@ fun VoiceHudScreen(
                     // Centered Status Subtitle ("TAP TO START" when OFF, wake/listening feedback when ON)
                     val subtitleText = when {
                         !isArcPoweredOn || effectiveStatus == AssistantStatus.SLEEP -> "TAP TO START"
+                        isMicMuted -> "MIC MUTED · WAKE WORD PAUSED"
                         wakeFlashActive || wakeWordState == WakeWordState.TRIGGERED ->
                             "WAKE DETECTED · \"${(lastWakePhrase ?: "ARC").uppercase()}\""
                         effectiveStatus == AssistantStatus.LISTENING -> "LISTENING FOR COMMAND..."
@@ -616,6 +667,7 @@ fun VoiceHudScreen(
                     }
                     val subtitleColor = when {
                         !isArcPoweredOn || effectiveStatus == AssistantStatus.SLEEP -> TextMuted
+                        isMicMuted -> WarningAmber
                         wakeFlashActive || wakeWordState == WakeWordState.TRIGGERED -> ElectricEmerald
                         effectiveStatus == AssistantStatus.LISTENING -> ElectricCyan
                         effectiveStatus == AssistantStatus.PROCESSING -> HologramBlue
@@ -789,7 +841,7 @@ fun VoiceHudScreen(
                                 ) {
                                     Text(
                                         text = "Confirm Save",
-                                        color = DeepSpace,
+                                        color = ArcTheme.colors.onAccent,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -932,7 +984,7 @@ fun VoiceHudScreen(
         ModalBottomSheet(
             onDismissRequest = { showChatSheet = false },
             sheetState = sheetState,
-            containerColor = Color(0xFF0A101F),
+            containerColor = ArcTheme.colors.surfaceDark,
             contentColor = TextPrimary,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
@@ -1025,7 +1077,7 @@ fun VoiceHudScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan),
                                 modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
-                                Text("Confirm Save", color = DeepSpace, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("Confirm Save", color = ArcTheme.colors.onAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                             TextButton(
                                 onClick = { viewModel.dismissPendingSensitiveMemory() },
@@ -1042,7 +1094,7 @@ fun VoiceHudScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF070E1B))
+                        .background(ArcTheme.colors.terminalSurface)
                         .border(1.dp, GlassBorderCyan, RoundedCornerShape(14.dp))
                         .padding(12.dp)
                 ) {
@@ -1078,13 +1130,13 @@ fun VoiceHudScreen(
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                                         contentDescription = "Open Link",
-                                        tint = DeepSpace,
+                                        tint = ArcTheme.colors.onAccent,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = "Open Link",
-                                        color = DeepSpace,
+                                        color = ArcTheme.colors.onAccent,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1172,7 +1224,7 @@ fun VoiceHudScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
                             contentDescription = "Send Command",
-                            tint = DeepSpace,
+                            tint = ArcTheme.colors.onAccent,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1241,7 +1293,7 @@ fun VoiceHudScreen(
                 ) {
                     Text(
                         "Save Memory",
-                        color = DeepSpace,
+                        color = ArcTheme.colors.onAccent,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
@@ -1253,7 +1305,7 @@ fun VoiceHudScreen(
                     Text("Cancel", color = TextSecondary, fontSize = 12.sp)
                 }
             },
-            containerColor = Color(0xFF0F172A),
+            containerColor = ArcTheme.colors.elevatedContainer,
             shape = RoundedCornerShape(20.dp)
         )
     }
@@ -1295,7 +1347,7 @@ fun VoiceHudScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF1E293B).copy(alpha = 0.6f))
+                            .background(ArcTheme.colors.chipInactiveContainer.copy(alpha = 0.78f))
                             .border(
                                 1.dp,
                                 if (isBatterySaverActive) WarningAmber.copy(alpha = 0.5f) else GlassBorderCyan,
@@ -1362,7 +1414,7 @@ fun VoiceHudScreen(
                             onClick = { AriaBatterySaverManager.resetToAutoMode(context) },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isAuto) CyberCyan.copy(alpha = 0.3f) else Color(0xFF1E293B)
+                                containerColor = if (isAuto) CyberCyan.copy(alpha = 0.24f) else ArcTheme.colors.chipInactiveContainer
                             ),
                             border = BorderStroke(1.dp, if (isAuto) CyberCyan else Color.Transparent),
                             shape = RoundedCornerShape(10.dp)
@@ -1380,7 +1432,7 @@ fun VoiceHudScreen(
                             onClick = { AriaBatterySaverManager.setManualOverride(true, context) },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isForceOn) WarningAmber.copy(alpha = 0.3f) else Color(0xFF1E293B)
+                                containerColor = if (isForceOn) WarningAmber.copy(alpha = 0.24f) else ArcTheme.colors.chipInactiveContainer
                             ),
                             border = BorderStroke(1.dp, if (isForceOn) WarningAmber else Color.Transparent),
                             shape = RoundedCornerShape(10.dp)
@@ -1398,7 +1450,7 @@ fun VoiceHudScreen(
                             onClick = { AriaBatterySaverManager.setManualOverride(false, context) },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isForceOff) ElectricEmerald.copy(alpha = 0.3f) else Color(0xFF1E293B)
+                                containerColor = if (isForceOff) ElectricEmerald.copy(alpha = 0.24f) else ArcTheme.colors.chipInactiveContainer
                             ),
                             border = BorderStroke(1.dp, if (isForceOff) ElectricEmerald else Color.Transparent),
                             shape = RoundedCornerShape(10.dp)
@@ -1418,10 +1470,10 @@ fun VoiceHudScreen(
                     onClick = { showBatterySaverDialog = false },
                     colors = ButtonDefaults.buttonColors(containerColor = CyberCyan)
                 ) {
-                    Text("Close", color = DeepSpace, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Close", color = ArcTheme.colors.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             },
-            containerColor = Color(0xFF0F172A),
+            containerColor = ArcTheme.colors.elevatedContainer,
             shape = RoundedCornerShape(20.dp)
         )
     }
@@ -1470,7 +1522,7 @@ fun VoiceHudScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan),
                     modifier = Modifier.testTag("rationale_allow_button")
                 ) {
-                    Text("Allow", color = DeepSpace, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Allow", color = ArcTheme.colors.onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1484,7 +1536,7 @@ fun VoiceHudScreen(
                     Text("Not Now", color = TextSecondary, fontSize = 12.sp)
                 }
             },
-            containerColor = Color(0xFF0F172A),
+            containerColor = ArcTheme.colors.elevatedContainer,
             shape = RoundedCornerShape(20.dp)
         )
     }
@@ -2123,6 +2175,17 @@ private fun ArcDrawerContent(
                             )
                         }
 
+                        val drawerIsDark by viewModel.isDarkTheme.collectAsState()
+                        DrawerToggleChip(
+                            label = if (drawerIsDark) "THEME: JARVIS DARK" else "THEME: HIGH-CONTRAST LIGHT",
+                            isActive = true,
+                            activeColor = if (drawerIsDark) ElectricCyan else ReactorGold,
+                            onClick = { viewModel.toggleTheme() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("drawer_theme_toggle_chip")
+                        )
+
                         // Trust & Privacy Menu Section (About / Privacy + Recent Permission Activity)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -2237,7 +2300,7 @@ private fun ArcDrawerContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF070E1B))
+                            .background(ArcTheme.colors.terminalSurface)
                             .border(1.dp, GlassBorderCyan, RoundedCornerShape(12.dp))
                             .padding(10.dp)
                     ) {
@@ -2387,6 +2450,46 @@ private fun DrawerToggleChip(
     }
 }
 
+@Composable
+private fun MicMuteToggleChip(
+    isMicMuted: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = if (isMicMuted) ArcTheme.colors.dangerRed else ElectricEmerald
+    Surface(
+        onClick = onToggle,
+        shape = RoundedCornerShape(22.dp),
+        color = if (isMicMuted) accent.copy(alpha = 0.16f) else SurfaceDark.copy(alpha = 0.78f),
+        border = BorderStroke(1.2.dp, accent.copy(alpha = if (isMicMuted) 0.85f else 0.6f)),
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .testTag("hud_mic_mute_button")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = if (isMicMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                contentDescription = if (isMicMuted) "Microphone Muted, tap to unmute" else "Microphone Active, tap to mute",
+                tint = accent,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = if (isMicMuted) "MUTED" else "MIC ON",
+                color = accent,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 0.7.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
 /**
  * Sleek JARVIS-style HUD pill indicating continuous Wake Word microphone readiness,
  * live sound level micro-equalizer bars, and instant wake activation feedback.
@@ -2394,6 +2497,7 @@ private fun DrawerToggleChip(
 @Composable
 private fun WakeWordHudPill(
     isPoweredOn: Boolean,
+    isMicMuted: Boolean,
     isWakeWordEnabled: Boolean,
     wakeWordState: WakeWordState,
     wakeFlashActive: Boolean,
@@ -2401,10 +2505,12 @@ private fun WakeWordHudPill(
     micVolume: Float,
     needsMicPermission: Boolean,
     disableAnimations: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val accent = when {
         !isPoweredOn -> TextMuted
+        isMicMuted -> WarningAmber
         needsMicPermission || wakeWordState == WakeWordState.PERMISSION_REQUIRED -> WarningAmber
         wakeFlashActive || wakeWordState == WakeWordState.TRIGGERED -> ElectricEmerald
         wakeWordState == WakeWordState.ACTIVE_COMMAND -> ElectricCyan
@@ -2414,12 +2520,13 @@ private fun WakeWordHudPill(
 
     val labelText = when {
         !isPoweredOn -> "WAKE EAR: STANDBY"
+        isMicMuted -> "MIC MUTED · TAP TO UNMUTE"
         needsMicPermission || wakeWordState == WakeWordState.PERMISSION_REQUIRED -> "ENABLE MIC FOR 'HEY ARC'"
         wakeFlashActive || wakeWordState == WakeWordState.TRIGGERED ->
             "JARVIS WAKE: \"${(lastWakePhrase ?: "ARC").uppercase()}\""
         wakeWordState == WakeWordState.ACTIVE_COMMAND -> "MIC ACTIVE · LISTENING"
         isWakeWordEnabled && wakeWordState == WakeWordState.STANDBY_LISTENING ->
-            "WAKE EAR ACTIVE · 'HEY ARC' / 'JARVIS'"
+            "WAKE EAR ACTIVE · 'HEY ARC'"
         wakeWordState == WakeWordState.UNAVAILABLE -> "SPEECH SERVICE UNAVAILABLE"
         else -> "WAKE EAR: OFF · TAP TO ARM"
     }
@@ -2439,7 +2546,7 @@ private fun WakeWordHudPill(
     )
 
     val effectiveAlpha = if (disableAnimations) 0.85f else dotPulse
-    val isLiveHearing = isPoweredOn && isWakeWordEnabled &&
+    val isLiveHearing = isPoweredOn && !isMicMuted && isWakeWordEnabled &&
         (wakeWordState == WakeWordState.STANDBY_LISTENING ||
             wakeWordState == WakeWordState.ACTIVE_COMMAND ||
             wakeWordState == WakeWordState.TRIGGERED ||
@@ -2453,7 +2560,7 @@ private fun WakeWordHudPill(
             width = if (wakeFlashActive || wakeWordState == WakeWordState.TRIGGERED) 1.5.dp else 1.dp,
             color = accent.copy(alpha = if (isLiveHearing) 0.65f else 0.36f)
         ),
-        modifier = Modifier
+        modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .testTag("wake_word_hud_pill")
     ) {
@@ -2543,6 +2650,7 @@ private fun WakeListeningSonarRings(
     }
 
     val ringColor = if (isWakeTriggered) ElectricEmerald else ElectricCyan
+    val standbyColor = ElectricCyan
     val volBoost = micVolume.coerceIn(0f, 1f)
 
     Canvas(modifier = modifier) {
@@ -2565,7 +2673,7 @@ private fun WakeListeningSonarRings(
         } else if (isStandbyWake) {
             val breathe = 0.5f + 0.5f * kotlin.math.sin(phase * 2f * Math.PI).toFloat()
             drawCircle(
-                color = ElectricCyan.copy(alpha = (0.12f + breathe * 0.12f + volBoost * 0.25f).coerceIn(0.08f, 0.55f)),
+                color = standbyColor.copy(alpha = (0.12f + breathe * 0.12f + volBoost * 0.25f).coerceIn(0.08f, 0.55f)),
                 radius = maxRadius * 0.86f,
                 center = center,
                 style = Stroke(width = 1.dp.toPx())
