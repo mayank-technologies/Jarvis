@@ -1,4 +1,4 @@
-# ARC
+# Jarvis
 
 JARVIS/EDITH-inspired AI voice assistant built in Flutter.
 
